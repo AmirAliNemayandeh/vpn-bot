@@ -1,0 +1,13 @@
+TELEGRAM_BOT_TOKEN="REPLACE_LOCALLY_ONLY"
+WEBHOOK_SECRET="REPLACE_LOCALLY_ONLY"
+CARD_NUMBER="0000000000000000"
+CARD_HOLDER="نام آزمایشی"
+ADMIN_ID="123456789"
+# Optional additional numeric administrators, comma-separated. No usernames.
+ADMIN_IDS=""
+# Optional bot username for referral links; otherwise Telegram getMe is used.
+BOT_USERNAME="ExampleBot"
+INVENTORY_MASTER_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+PANEL_BASE_URL="https://panel.example.invalid/secret-path"
+PANEL_API_TOKEN="DUMMY_LOCAL_TOKEN"
+PANEL_PROBE_KEY="DUMMY_LOCAL_PROBE_KEY"

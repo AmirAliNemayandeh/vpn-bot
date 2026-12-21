@@ -1,0 +1,13 @@
+.venv/
+.venv-workers/
+.private/
+.wrangler/
+python_modules/
+__pycache__/
+.pytest_cache/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.log
+setup-report.json
