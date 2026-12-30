@@ -35,7 +35,7 @@ async def test_manual_renewal_receipt_review_completion_and_referral_once():
     assert '11111111-1111-4111-8111-111111111111' in tg.messages[-1][1]
 
     await process_update(callback(f'renew:ask:{order["id"]}',user_id=42,query_id='ask'),store,tg,settings)
-    assert '175,000 تومان' in tg.messages[-1][1]
+    assert '۱۷۵٬۰۰۰ تومان' in tg.messages[-1][1]
     create=callback(f'renew:create:{order["id"]}',user_id=42,query_id='create')
     await process_update(create,store,tg,settings)
     renewal=await store.open_renewal(order['id'])
@@ -66,4 +66,4 @@ async def test_manual_renewal_receipt_review_completion_and_referral_once():
     assert await store.wallet_balance(10)==70000
     assert db.connection.execute("SELECT COUNT(*) FROM wallet_transactions WHERE kind='referral'").fetchone()[0]==2
     await process_update(callback('menu:referral',user_id=10,query_id='ref'),store,tg,settings)
-    assert '70,000 تومان' in tg.messages[-1][1]
+    assert '۷۰٬۰۰۰ تومان' in tg.messages[-1][1]

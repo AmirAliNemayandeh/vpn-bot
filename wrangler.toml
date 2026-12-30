@@ -1,13 +1,16 @@
-name = "telegram-vpn-bot-python"
+name = "af-vpn-bot"
 main = "src/entry.py"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["python_workers"]
 workers_dev = true
 
+[triggers]
+crons = ["*/30 * * * *"]
+
 [secrets]
-required = ["TELEGRAM_BOT_TOKEN", "WEBHOOK_SECRET", "CARD_NUMBER", "CARD_HOLDER", "ADMIN_ID", "INVENTORY_MASTER_KEY", "PANEL_BASE_URL", "PANEL_API_TOKEN", "PANEL_PROBE_KEY"]
+required = ["TELEGRAM_BOT_TOKEN", "WEBHOOK_SECRET", "CARD_NUMBER", "CARD_HOLDER", "ADMIN_ID", "INVENTORY_MASTER_KEY"]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "telegram-vpn-bot-python"
-database_id = "c455e81a-2a3b-4534-9c80-9288602c7b49"
+database_name = "af-vpn-bot"
+database_id = "ba9386ac-41e9-405c-a53d-cfd32be0583d"

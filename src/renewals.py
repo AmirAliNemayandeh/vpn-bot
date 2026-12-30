@@ -2,54 +2,83 @@
 from html import escape
 
 from admin_notify import notify_admins
+from auto_renew import extend_service
 from buyer import valid_order,valid_page
-from menu import BACK_MENU,button,page_buttons,plan_volume
+from menu import BACK_MENU,button,copy_button,fa,page_buttons,plan_volume,toman
 from order_names import order_label,order_ref
 from ui_state import leave_input_mode
 
 
 def renewal_identity(order,renewal):
     volume = plan_volume(renewal["volume_gb"], order.get("unlimited"))
-    return (f'نام کانفیگ: <b>{escape(order_label(order))}</b>\n'
+    return (f'مبلغ: <b>{toman(renewal["amount_toman"])}</b>\n'
+            f'<blockquote>نام کانفیگ: <b>{escape(order_label(order))}</b>\n'
             f'شناسه خرید: <code>{order_ref(order)}</code>\n'
             f'شناسه درخواست: <code>{renewal["id"][:8]}</code>\n'
             f'آیدی خریدار: <code>{renewal["buyer_id"]}</code>\n'
             f'پلن: {escape(str(order["plan_name"]))}\n'
-            f'تمدید: {volume} / {renewal["duration_days"]} روز\n'
-            f'مبلغ: <b>{renewal["amount_toman"]:,} تومان</b>')
+            f'تمدید: {volume}، {fa(renewal["duration_days"])} روز</blockquote>')
 
 
 def renewal_card(renewal,order,settings):
-    return (f'🔄 <b>درخواست تمدید {escape(order_label(order))}</b>\n'
-            f'شناسه: <code>{renewal["id"][:8]}</code>\n'
-            f'مبلغ: <b>{renewal["amount_toman"]:,} تومان</b>\n'
-            f'شماره کارت: <code>{escape(settings.card_number)}</code>\n'
-            f'به نام: <b>{escape(settings.card_holder)}</b>\n\n'
-            'پس از واریز، «ارسال رسید» را بزنید و تصویر رسید را ارسال کنید. '
-            'تأیید پرداخت و تمدید دستی سرویس توسط مدیر دو مرحلهٔ جدا هستند.')
+    return (f'🔄 <b>تمدید {escape(order_label(order))}</b> · <code>{renewal["id"][:8]}</code>\n\n'
+            f'<blockquote>💰 مبلغ: <b>{toman(renewal["amount_toman"])}</b>\n'
+            f'🏦 شماره کارت:\n<code>{escape(settings.card_number)}</code>\n'
+            f'👤 به نام: <b>{escape(settings.card_holder)}</b></blockquote>\n\n'
+            '<b>۱.</b> همین مبلغ را واریز کنید.\n'
+            '<b>۲.</b> 📷 عکس رسید را بفرستید.\n<b>۳.</b> '
+            +('بعد از تأیید، حجم و زمان خودکار اضافه می‌شود.' if settings.panel is not None else
+              'بعد از تأیید، مدیر حجم و زمان را اضافه می‌کند.'))
 
 
 def renewal_receipt_actions(renewal_id):
     return {'inline_keyboard':[[button('ارسال رسید',f'renew:receipt:{renewal_id}','success')],
-                               [button('↩️ اشتراک‌های من','mine:0')]]}
+                               [button('↩️ سرویس‌های من','mine:0')]]}
+
+
+def renewal_card_actions(renewal,settings):
+    """While the card is on screen, the next photo is already the receipt; copying comes first."""
+    return {'inline_keyboard':[[copy_button('📋 کپی کارت',settings.card_number),
+                                copy_button('📋 کپی مبلغ',str(renewal['amount_toman']))],
+                               [button('↩️ سرویس‌های من','mine:0')]]}
 
 
 async def renewal_admin_page(user_id,page,store,telegram):
     items=await store.renewal_admin_list(page)
-    lines=[f'🔄 <b>درخواست‌های تمدید · صفحه {page+1}</b>']
+    lines=[f'🔄 <b>درخواست‌های تمدید · صفحهٔ {fa(page+1)}</b>']
     rows=[]
     labels={'awaiting_receipt':'در انتظار رسید','pending_review':'بررسی پرداخت',
             'payment_verified':'نیازمند تمدید دستی'}
     for item in items[:5]:
         order=await store.get_order(item['order_id'])
         lines.append(f'{escape(order_label(order))} · کاربر <code>{item["buyer_id"]}</code> · '
-                     f'{item["amount_toman"]:,} تومان · {labels[item["status"]]}')
+                     f'{toman(item["amount_toman"])} · {labels[item["status"]]}')
         rows.append([button(f'{order_label(order)[:20]} · {item["id"][:8]}',f'renew:admin:view:{item["id"]}')])
     if not items:
         lines.append('درخواست بازی وجود ندارد.')
     rows+=page_buttons('renew:admin:list',page,len(items)>5)
-    rows.append([button('↩️ ادمین','adm:home')])
+    rows.append([button('↩️ مدیریت','adm:home')])
     await telegram.send_message(user_id,'\n'.join(lines),{'inline_keyboard':rows})
+
+
+def manual_actions(renewal_id,automatic=True):
+    rows=[[button('✅ تمدید دستی انجام شد',f'renew:admin:done:{renewal_id}','success')]]
+    if automatic:
+        rows.insert(0,[button('⚡ تلاش دوباره تمدید خودکار',f'renew:admin:auto:{renewal_id}')])
+    return {'inline_keyboard':rows}
+
+
+async def finish_automatically(renewal,order,admin_id,store,telegram,settings):
+    if not await extend_service(renewal,store,settings):
+        return False
+    await store.prompt_renewal_completion(renewal['id'])
+    _,changed=await store.complete_renewal(renewal['id'],admin_id)
+    if changed:
+        await telegram.send_message(renewal['buyer_id'],
+            f'🎉 <b>سرویس {escape(order_label(order))} تمدید شد!</b>\nحجم و زمان جدید همین حالا فعال است.',
+            {'inline_keyboard':[[button('📊 وضعیت مصرف',f'ord:{order["id"]}')]]})
+    await telegram.send_message(admin_id,'⚡ تمدید خودکار روی پنل انجام شد.',BACK_MENU)
+    return True
 
 
 async def renewal_callback(callback,store,telegram,settings):
@@ -66,17 +95,19 @@ async def renewal_callback(callback,store,telegram,settings):
             return True
         plan=await store.get_plan(order['plan_id'])
         if not plan:
-            await telegram.send_message(user_id,'پلن این اشتراک فعلاً برای تمدید فعال نیست؛ با پشتیبانی تماس بگیرید.',BACK_MENU)
+            await telegram.send_message(user_id,'پلن این اشتراک فعلاً برای تمدید فعال نیست؛ به پشتیبانی پیام دهید.',
+                {'inline_keyboard':[[button('🎧 پشتیبانی','menu:support','primary')],[button('↩️ منوی اصلی','menu:home')]]})
             return True
         if parts[1]=='ask':
             volume = plan_volume(plan["volume_gb"], plan["category"] == "unlimited")
             await telegram.send_message(user_id,
-                f'🔄 تمدید <b>{escape(order_label(order))}</b> · <code>{order_ref(order)}</code>\n'
-                f'{volume} / {plan["duration_days"]} روز · <b>{plan["price_toman"]:,} تومان</b>\n'
-                'پس از ثبت درخواست، اطلاعات واریز نمایش داده می‌شود. افزایش حجم و زمان بعد از '
-                'تأیید پرداخت، به‌صورت دستی توسط مدیر انجام می‌شود.',
-                {'inline_keyboard':[[button('✅ ثبت درخواست تمدید',f'renew:create:{order["id"]}','success')],
-                                    [button('↩️ اشتراک',f'ord:{order["id"]}')]]})
+                f'🔄 <b>تمدید {escape(order_label(order))}</b> · <code>{order_ref(order)}</code>\n\n'
+                f'<blockquote>📦 حجم: <b>{volume}</b>\n⏳ مدت: <b>{fa(plan["duration_days"])} روز</b>\n'
+                f'💰 قیمت: <b>{toman(plan["price_toman"])}</b></blockquote>\n\n'
+                +('بعد از تأیید پرداخت، حجم و زمان خودکار به همین سرویس اضافه می‌شود؛ لینک شما عوض نمی‌شود.' if settings.panel is not None else
+                  'بعد از تأیید پرداخت، مدیر حجم و زمان را به همین سرویس اضافه می‌کند.'),
+                {'inline_keyboard':[[button('✅ ادامه و پرداخت',f'renew:create:{order["id"]}','success')],
+                                    [button('↩️ سرویس',f'ord:{order["id"]}')]]})
             return True
         renewal,created=await store.create_renewal(order['id'],user_id,callback.query_id)
         if not renewal:
@@ -90,11 +121,10 @@ async def renewal_callback(callback,store,telegram,settings):
         if renewal['status']=='awaiting_receipt':
             await leave_input_mode(user_id,store,telegram)
             await store.select_renewal_receipt(renewal['id'],user_id)
-            await telegram.send_message(user_id,renewal_card(renewal,order,settings)+
-                                        '\n\n📷 تصویر بعدی برای همین تمدید ثبت می‌شود.',
-                                        renewal_receipt_actions(renewal['id']))
+            await telegram.send_message(user_id,renewal_card(renewal,order,settings),
+                                        renewal_card_actions(renewal,settings))
         else:
-            await telegram.send_message(user_id,'این درخواست قبلاً ثبت شده است؛ وضعیت آن را در اشتراک‌های من ببینید.',BACK_MENU)
+            await telegram.send_message(user_id,'این درخواست قبلاً ثبت شده است؛ وضعیت آن را در «سرویس‌های من» ببینید.',BACK_MENU)
         return True
     if len(parts)==3 and parts[1]=='receipt' and valid_order(parts[2]):
         candidate=await store.get_renewal(parts[2])
@@ -107,9 +137,8 @@ async def renewal_callback(callback,store,telegram,settings):
             renewal=None
         if renewal:
             order=await store.get_order(renewal['order_id'])
-            await telegram.send_message(user_id,renewal_card(renewal,order,settings)+
-                                        '\n\n📷 عکس رسید را بفرستید؛ تصویر بعدی فقط برای همین تمدید ثبت می‌شود.',
-                                        renewal_receipt_actions(renewal['id']))
+            await telegram.send_message(user_id,renewal_card(renewal,order,settings),
+                                        renewal_card_actions(renewal,settings))
         else:
             await telegram.send_message(user_id,'این درخواست تمدید در دسترس نیست.',BACK_MENU)
         return True
@@ -120,7 +149,7 @@ async def renewal_callback(callback,store,telegram,settings):
         if len(parts)==4 and parts[2]=='list' and valid_page(parts[3]):
             await renewal_admin_page(user_id,int(parts[3]),store,telegram)
             return True
-        if len(parts)==4 and parts[2] in ('view','approve','confirm','reject','done','finish') and valid_order(parts[3]):
+        if len(parts)==4 and parts[2] in ('view','approve','confirm','reject','done','finish','auto') and valid_order(parts[3]):
             renewal=await store.get_renewal(parts[3])
             if not renewal:
                 await telegram.send_message(user_id,'درخواست تمدید پیدا نشد.',BACK_MENU)
@@ -137,7 +166,7 @@ async def renewal_callback(callback,store,telegram,settings):
                     rows=[[button('🧾 مشاهده رسید',f'renew:admin:approve:{renewal["id"]}')],
                           [button('❌ رد رسید',f'renew:admin:reject:{renewal["id"]}','danger')]]
                 elif renewal['status']=='payment_verified':
-                    rows=[[button('✅ تمدید دستی انجام شد',f'renew:admin:done:{renewal["id"]}','success')]]
+                    rows=manual_actions(renewal['id'],settings.panel is not None)['inline_keyboard']
                 rows.append([button('↩️ درخواست‌ها','renew:admin:list:0')])
                 await telegram.send_message(user_id,'🔄 <b>درخواست تمدید</b>\n'+identity+f'\nوضعیت: {status}',
                                             {'inline_keyboard':rows})
@@ -152,20 +181,32 @@ async def renewal_callback(callback,store,telegram,settings):
                     {'inline_keyboard':[[button('✅ واریز را در بانک دیدم',f'renew:admin:confirm:{renewal["id"]}','success')],
                                         [button('❌ رد رسید',f'renew:admin:reject:{renewal["id"]}','danger')]]})
                 return True
+            if action=='auto':
+                if renewal['status']!='payment_verified':
+                    await telegram.send_message(user_id,'پرداخت این تمدید تأیید نشده یا قبلاً تکمیل شده است.',BACK_MENU)
+                elif await finish_automatically(renewal,order,user_id,store,telegram,settings):
+                    pass
+                else:
+                    await telegram.send_message(user_id,'تمدید خودکار انجام نشد. دسترسی کلید پنل را بررسی کنید یا دستی تمدید کنید.',
+                        manual_actions(renewal['id']))
+                return True
             if action in ('confirm','reject'):
                 decision='payment_verified' if action=='confirm' else 'rejected'
                 renewal,changed=await store.review_renewal_payment(renewal['id'],user_id,decision)
                 if changed and decision=='payment_verified':
+                    if await finish_automatically(renewal,order,user_id,store,telegram,settings):
+                        return True
                     await telegram.send_message(renewal['buyer_id'],
                         f'✅ پرداخت تمدید <b>{escape(order_label(order))}</b> تأیید شد. '
-                        'مدیر حجم و زمان سرویس را در پنل به‌صورت دستی تمدید می‌کند.',BACK_MENU)
+                        'مدیر به‌زودی حجم و زمان سرویس را اضافه می‌کند.',BACK_MENU)
                     await notify_admins('renewal-manual:'+renewal['id'],store,telegram,settings,
                         '⚠️ <b>تمدید دستی سرویس لازم است</b>\n'+identity+
                         '\n\nپس از افزایش واقعی حجم و زمان همین سرویس در پنل، دکمهٔ تکمیل را بزنید.',
-                        {'inline_keyboard':[[button('✅ تمدید دستی انجام شد',f'renew:admin:done:{renewal["id"]}','success')]]})
+                        manual_actions(renewal['id'],settings.panel is not None))
                 elif changed:
                     await telegram.send_message(renewal['buyer_id'],
-                        f'❌ رسید تمدید <b>{escape(order_label(order))}</b> رد شد؛ برای پیگیری به پشتیبانی پیام دهید.',BACK_MENU)
+                        f'❌ <b>رسید تمدید {escape(order_label(order))} رد شد</b>\nاگر واریز کرده‌اید، به پشتیبانی پیام دهید.',
+                        {'inline_keyboard':[[button('🎧 پشتیبانی','menu:support','primary')],[button('↩️ منوی اصلی','menu:home')]]})
                 await telegram.send_message(user_id,'پرداخت تأیید شد؛ تمدید دستی باقی مانده است.' if changed and decision=='payment_verified'
                                             else 'رسید رد شد.' if changed else 'این رسید قبلاً بررسی شده است.',BACK_MENU)
                 return True
@@ -183,8 +224,8 @@ async def renewal_callback(callback,store,telegram,settings):
                 renewal,changed=await store.complete_renewal(renewal['id'],user_id)
                 if changed:
                     await telegram.send_message(renewal['buyer_id'],
-                        f'✅ تمدید سرویس <b>{escape(order_label(order))}</b> توسط مدیر انجام شد. '
-                        'وضعیت واقعی حجم و زمان را در برنامه یا پنل بررسی کنید.',BACK_MENU)
+                        f'✅ <b>سرویس {escape(order_label(order))} تمدید شد</b>\nحجم و زمان جدید اضافه شده است.',
+                        {'inline_keyboard':[[button('📊 وضعیت مصرف',f'ord:{order["id"]}')],[button('↩️ منوی اصلی','menu:home')]]})
                 await telegram.send_message(user_id,'تمدید ثبت شد.' if changed else 'این تمدید قبلاً ثبت شده است.',BACK_MENU)
                 return True
     await telegram.send_message(user_id,'گزینهٔ تمدید نامعتبر است.',BACK_MENU)
@@ -218,5 +259,5 @@ async def renewal_photo(message,store,telegram,settings):
                             [button('❌ رد رسید',f'renew:admin:reject:{renewal["id"]}','danger')]]},
         photo=renewal['receipt_file_id'])
     if attached:
-        await telegram.send_message(user_id,'🧾 رسید تمدید ثبت شد و در انتظار بررسی پرداخت است.\nبرای فرستادن عکس جدید، «ارسال رسید» را بزنید.',renewal_receipt_actions(renewal['id']))
+        await telegram.send_message(user_id,'🧾 <b>رسید تمدید ثبت شد</b>\nنتیجهٔ بررسی همین‌جا خبر داده می‌شود. اگر عکس اشتباه بود، «ارسال رسید» را بزنید.',renewal_receipt_actions(renewal['id']))
     return True

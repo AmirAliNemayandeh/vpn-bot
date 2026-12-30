@@ -112,7 +112,7 @@ async def test_start_keeps_menu_registration_out_of_regular_webhooks(app):
     update=message('/start')
     request=FakeRequest('/webhook','POST','secret',update)
     assert (await worker.handle_request(request,env)).status==200
-    assert all(method=='sendMessage' for method,_ in calls)
+    assert all(method in ('sendMessage','deleteMessage') for method,_ in calls)
     assert calls[0][1]['reply_markup']=={'remove_keyboard':True}
     assert 'inline_keyboard' in calls[1][1]['reply_markup']
 
@@ -131,7 +131,7 @@ async def test_worker_loads_second_admin_and_rejects_invalid_configuration(app):
     assert (await worker.handle_request(request,env)).status==200
     assert any('adm:list:review:0' in str(payload.get('reply_markup')) for _,payload in calls)
     assert not any('keyboard' in payload.get('reply_markup',{}) for _,payload in calls)
-    assert all(method=='sendMessage' for method,_ in calls)
+    assert all(method in ('sendMessage','deleteMessage') for method,_ in calls)
     before=len(calls)
     env.ADMIN_IDS='@fake_user'
     request=FakeRequest('/webhook','POST','secret',message('/start'))

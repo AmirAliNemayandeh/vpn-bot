@@ -10,7 +10,8 @@ async def leave_input_mode(user_id, store, telegram, keyboard=None):
     wallet_amount = await store.wallet_amount_input(user_id)
     wallet_receipt = await store.db.prepare('SELECT topup_id FROM wallet_receipt_inputs WHERE user_id=?').bind(user_id).first()
     renewal_receipt = await store.db.prepare('SELECT renewal_id FROM renewal_receipt_inputs WHERE user_id=?').bind(user_id).first()
-    if not any((state, stock, purchase, custom_plan, receipt, wallet_amount, wallet_receipt, renewal_receipt)):
+    accounting = await store.get_accounting_input(user_id)
+    if not any((state, stock, purchase, custom_plan, receipt, wallet_amount, wallet_receipt, renewal_receipt, accounting)):
         return False
     statements = []
     if state is not None:
@@ -31,7 +32,10 @@ async def leave_input_mode(user_id, store, telegram, keyboard=None):
         statements.append(store.db.prepare('DELETE FROM wallet_receipt_inputs WHERE user_id=? AND topup_id=?').bind(user_id,wallet_receipt['topup_id']))
     if renewal_receipt is not None:
         statements.append(store.db.prepare('DELETE FROM renewal_receipt_inputs WHERE user_id=? AND renewal_id=?').bind(user_id,renewal_receipt['renewal_id']))
-    notify = bool(statements)
+    if accounting is not None:
+        statements.append(store.db.prepare('DELETE FROM accounting_inputs WHERE admin_id=?').bind(user_id))
+    # Leaving a half-typed admin task or purchase is worth a word; plain browsing is not.
+    notify = any((stock, purchase, accounting, state is not None and state['kind'] == 'admin_reply'))
     if custom_plan is not None:
         statements.append(store.db.prepare(
             'DELETE FROM custom_plan_inputs WHERE user_id=? AND token=?'
@@ -39,5 +43,5 @@ async def leave_input_mode(user_id, store, telegram, keyboard=None):
     await store.db.batch(statements)
     if notify:
         await telegram.send_message(user_id,
-            'از حالت ورود قبلی خارج شدید. سفارش، رسید، پیام‌های ثبت‌شده و موجودی قبلی حفظ شدند.', keyboard)
+            'از حالت ورود قبلی خارج شدید. چیزهایی که پیش‌تر ثبت شده‌اند سر جایشان هستند.', keyboard)
     return True

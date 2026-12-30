@@ -4,7 +4,7 @@ import re
 from uuid import uuid4
 
 from chat_ui import render, render_callback
-from menu import BACK_PLANS, button
+from menu import BACK_PLANS, button, fa, toman
 from purchases import start_purchase
 from ui_state import leave_input_mode
 
@@ -16,19 +16,18 @@ CUSTOM_PLAN_ID_STRIDE = 4  # Preserve IDs assigned before the three-month option
 TOMAN_PER_GB = 6_000
 
 
-def custom_price(volume_gb, months):
+def custom_price(volume_gb, months, per_gb=TOMAN_PER_GB):
     # Each additional month adds one third of the one-month price.
-    return volume_gb * TOMAN_PER_GB * (months + 2) // 3
+    return volume_gb * per_gb * (months + 2) // 3
 
 
-def duration_menu(token, volume_gb):
+def duration_menu(token, volume_gb, per_gb=TOMAN_PER_GB):
     rows = []
     for months in MONTHS:
-        price = custom_price(volume_gb, months)
-        rows.append([button(f"{months} ماهه · {price:,} تومان", f"custom:quote:{token}:{months}")])
+        price = custom_price(volume_gb, months, per_gb)
+        rows.append([button(f"{fa(months)} ماهه  |  {toman(price)}", f"custom:quote:{token}:{months}")])
     return {"inline_keyboard": rows + [
-        [button("↩️ تغییر حجم", "menu:custom")],
-        *BACK_PLANS["inline_keyboard"],
+        [button("✏️ تغییر حجم", "menu:custom"), *BACK_PLANS["inline_keyboard"][0]],
     ]}
 
 
@@ -43,7 +42,8 @@ async def custom_plan_callback(callback, store, telegram, *, allow_checkout=True
             await leave_input_mode(user_id, store, telegram)
             await store.start_custom_plan(user_id, uuid4().hex, callback.message_id)
             await render_callback(callback,
-                "🛠 <b>پلن دلخواه</b>\n\nحجم کل را به گیگابایت بفرستید. مثال <b>۲۵</b>.",
+                "🛠 <b>پلن دلخواه</b> · مرحلهٔ ۱ از ۲\n\nچند گیگ می‌خواهید؟ فقط عدد بفرستید؛ مثلاً <b>۲۵</b>\n\n"
+                f"<blockquote>هر گیگ یک‌ماهه: {toman(getattr(store, 'custom_gb_price', TOMAN_PER_GB))}\nحجم برای کل مدت حساب می‌شود.</blockquote>",
                 BACK_PLANS, telegram)
         return True
 
@@ -62,35 +62,35 @@ async def custom_plan_callback(callback, store, telegram, *, allow_checkout=True
     months = int(months_text)
     if months not in MONTHS:
         await render_callback(callback, "مدت سه‌ماهه از فروش خارج شده است. مدت دیگری را انتخاب کنید.",
-                              duration_menu(token, volume), telegram)
+                              duration_menu(token, volume, getattr(store, 'custom_gb_price', TOMAN_PER_GB)), telegram)
         return True
-    price = custom_price(volume, months)
+    per_gb = getattr(store, 'custom_gb_price', TOMAN_PER_GB)
+    price = custom_price(volume, months, per_gb)
     if action == "duration":
-        await render_callback(callback, f"🛠 <b>پلن دلخواه · {volume:,} گیگابایت</b>\n\nمدت را انتخاب کنید.",
-                              duration_menu(token, volume), telegram)
+        await render_callback(callback, f"🛠 <b>پلن دلخواه</b> · مرحلهٔ ۲ از ۲\n\nحجم: <b>{fa(volume)} گیگابایت</b>\n\n👇 برای چه مدت؟",
+                              duration_menu(token, volume, per_gb), telegram)
     elif action == "quote":
         payment_rows = [
-            [button("💳 پرداخت کارت‌به‌کارت", f"custom:card:{token}:{months}", "success")],
-            [button("👛 پرداخت از کیف پول", f"custom:wallet:{token}:{months}", "success")],
+            [button("💳 کارت‌به‌کارت", f"custom:card:{token}:{months}", "success"),
+             button("👛 کیف پول", f"custom:wallet:{token}:{months}")],
         ] if allow_checkout else []
-        note = ("سرویس پس از پرداخت برای شما آماده می‌شود." if allow_checkout
+        note = ("👇 چطور پرداخت می‌کنید؟" if allow_checkout
                 else "ثبت سفارش فعلاً در دسترس نیست.")
         await render_callback(callback,
             f"🛠 <b>پلن دلخواه</b>\n\n"
-            f"حجم کل <b>{volume:,} گیگابایت</b>\n"
-            f"مدت <b>{months} ماه</b>\n"
-            f"مبلغ <b>{price:,} تومان</b>\n\n"
+            f"<blockquote>📦 حجم کل: <b>{fa(volume)} گیگابایت</b>\n"
+            f"⏳ مدت: <b>{fa(months)} ماه</b> از اولین اتصال\n"
+            f"💰 قیمت: <b>{toman(price)}</b></blockquote>\n\n"
             f"{note}",
             {"inline_keyboard": [
                 *payment_rows,
-                [button("↩️ تغییر مدت", f"custom:duration:{token}:{months}")],
-                *BACK_PLANS["inline_keyboard"],
+                [button("✏️ تغییر مدت", f"custom:duration:{token}:{months}"), *BACK_PLANS["inline_keyboard"][0]],
             ]}, telegram)
     else:
         # A distinct inventory bucket per combination keeps custom configurations
         # separate from fixed plans, including the discounted 15 GB plan.
         plan_id = CUSTOM_PLAN_ID_START + (volume - 1) * CUSTOM_PLAN_ID_STRIDE + months
-        await store.ensure_custom_plan(plan_id, f"دلخواه · {volume:,} گیگابایت · {months} ماه",
+        await store.ensure_custom_plan(plan_id, f"دلخواه · {fa(volume)} گیگابایت · {fa(months)} ماه",
                                        price, months * 30, volume)
         await start_purchase(callback, store, telegram, plan_id, action, token,
                              back=f"custom:quote:{token}:{months}")
@@ -112,20 +112,21 @@ async def custom_plan_message(message, store, telegram):
         return True
     if state["volume_gb"] is not None:
         if await store.claim_support_input(f"custom-volume:{user_id}:{message_id}"):
-            await telegram.send_message(user_id, "مدت را انتخاب کنید یا «تغییر حجم» را بزنید.",
-                                        duration_menu(state["token"], state["volume_gb"]))
+            await telegram.send_message(user_id, "حجم ثبت شده است. مدت را انتخاب کنید یا «تغییر حجم» را بزنید.",
+                                        duration_menu(state["token"], state["volume_gb"],
+                                                      getattr(store, 'custom_gb_price', TOMAN_PER_GB)))
         return True
     value = value.translate(DIGITS)
     if not re.fullmatch(r"[0-9]{1,9}", value) or int(value) == 0:
         if await store.claim_support_input(f"custom-volume:{user_id}:{message_id}"):
-            await telegram.send_message(user_id, "حجم را به‌صورت عدد صحیح و بزرگ‌تر از صفر بفرستید. مثال ۲۵.",
+            await telegram.send_message(user_id, "حجم را فقط با عدد و بزرگ‌تر از صفر بفرستید؛ مثلاً ۲۵",
                                         BACK_PLANS)
         return True
     volume = int(value)
     if await store.submit_custom_volume(user_id, state["token"], message_id, volume):
         await render(user_id, state["bot_message_id"],
-                     f"🛠 <b>پلن دلخواه · {volume:,} گیگابایت</b>\n\nمدت را انتخاب کنید.",
-                     duration_menu(state["token"], volume), telegram)
+                     f"🛠 <b>پلن دلخواه</b> · مرحلهٔ ۲ از ۲\n\nحجم: <b>{fa(volume)} گیگابایت</b>\n\n👇 برای چه مدت؟",
+                     duration_menu(state["token"], volume, getattr(store, 'custom_gb_price', TOMAN_PER_GB)), telegram)
     else:
         await store.claim_support_input(f"custom-volume:{user_id}:{message_id}")
     return True

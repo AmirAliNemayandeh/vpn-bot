@@ -11,3 +11,12 @@ INVENTORY_MASTER_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 PANEL_BASE_URL="https://panel.example.invalid/secret-path"
 PANEL_API_TOKEN="DUMMY_LOCAL_TOKEN"
 PANEL_PROBE_KEY="DUMMY_LOCAL_PROBE_KEY"
+# PasarGuard. Leave the URL empty to deliver from manual stock instead.
+PASARGUARD_URL=""
+PASARGUARD_API_KEY=""
+PASARGUARD_GROUP_IDS=""
+COST_PER_GB="2000"
+# Free trial size in MB; 0 turns it off.
+TRIAL_MB="200"
+# Public https address of the Mini App, ending in /app. Empty hides the button.
+MINIAPP_URL=""

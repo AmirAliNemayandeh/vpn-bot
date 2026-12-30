@@ -1,5 +1,5 @@
 """Bind one photo to exactly one owned order; never guess among open orders."""
-from menu import BACK_MENU, button, page_buttons, buyer_order_actions, admin_receipt_caption, review_actions, payment_instructions
+from menu import BACK_MENU, button, page_buttons, buyer_order_actions, admin_receipt_caption, review_actions, payment_instructions, payment_actions
 from order_names import order_label,order_ref
 from html import escape
 from buyer import valid_order,valid_page
@@ -14,15 +14,15 @@ async def notify_receipt(order,attached,store,telegram,settings):
         if sent:
             await store.mark_admin_notified(order['id'],order['receipt_message_id'])
     if attached:
-        await telegram.send_message(order['buyer_id'],f"🧾 رسید خرید <b>{escape(order_label(order))}</b> · <code>{order_ref(order)}</code> ثبت شد؛ در انتظار بررسی مدیر است.\nبرای فرستادن عکس جدید، «ارسال رسید» را بزنید.",buyer_order_actions(order))
+        await telegram.send_message(order['buyer_id'],f"🧾 رسید خرید <b>{escape(order_label(order))}</b> · <code>{order_ref(order)}</code> ثبت شد.\n\nنتیجهٔ بررسی همین‌جا خبر داده می‌شود. اگر عکس اشتباه بود، «ارسال رسید» را بزنید.",buyer_order_actions(order))
 
 
 async def receipt_choices(user_id,upload,page,store,telegram):
     orders=await store.awaiting_receipts(user_id,page)
     rows=[[button(f"{order_label(row)} · {order_ref(row)}",f"rcpt:{upload['token']}:{row['id']}")] for row in orders[:5]]
     rows+=page_buttons('rlist:'+upload['token'],page,len(orders)>5)
-    rows+=[[button('↩️ سفارش‌های من','mine:0')]]
-    text='🧾 این تصویر رسیدِ کدام خرید است؟\nتا انتخاب شما، به هیچ سفارش یا مدیری فرستاده نمی‌شود.' if orders else 'خرید منتظر رسیدی در این صفحه ندارید؛ به سفارش‌های من برگردید.'
+    rows+=[[button('↩️ سرویس‌های من','mine:0')]]
+    text='🧾 <b>این رسید برای کدام خرید است؟</b>\nتا انتخاب نکنید، برای مدیر فرستاده نمی‌شود.' if orders else 'اینجا خریدی منتظر رسید نیست.'
     await telegram.send_message(user_id,text,{'inline_keyboard':rows})
 
 
@@ -54,7 +54,8 @@ async def process_receipt(message,store,telegram,settings):
         await receipt_choices(user_id,upload,0,store,telegram)
         return
     if target is None and not waiting:
-        await telegram.send_message(user_id,'سفارش منتظر رسید ندارید؛ از بخش خرید یک سفارش تازه بسازید.',BACK_MENU)
+        await telegram.send_message(user_id,'سفارشی منتظر رسید ندارید. اول یک پلن انتخاب کنید؛ بعد از واریز، عکس رسید را بفرستید.',
+            {'inline_keyboard':[[button('⚡ خرید اشتراک','menu:plans','primary')]]+BACK_MENU['inline_keyboard']})
         return
     order,attached=await store.attach_receipt(user_id,message_id,file_id,target['order_id'] if target else waiting[0]['id'])
     if order:
@@ -78,7 +79,7 @@ async def receipt_callback(callback,store,telegram,settings):
             await leave_input_mode(user_id,store,telegram)
             if await store.set_receipt_input(user_id,order['id']):
                 await telegram.send_message(user_id,payment_instructions(order,settings.card_number,settings.card_holder)+
-                    '\n\n📷 عکس رسید را بفرستید؛ تصویر بعدی فقط برای همین خرید ثبت می‌شود.',buyer_order_actions(order))
+                    '\n\n📷 عکس رسید را بفرستید؛ تصویر بعدی فقط برای همین خرید ثبت می‌شود.',payment_actions(order,settings.card_number))
                 return True
         await telegram.send_message(user_id,'این خرید متعلق به شما نیست یا دیگر منتظر رسید نیست.',BACK_MENU)
     elif len(parts)==3 and parts[0] in ('rcpt','rlist'):

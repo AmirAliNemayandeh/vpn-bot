@@ -20,27 +20,26 @@ async def test_start_and_home_restore_role_keyboard_and_keep_inline(user_id):
     await process_update(message('/start', user_id=user_id), store, tg, settings)
     assert tg.messages[-2][2] == REMOVE_KEYBOARD
     keyboard = tg.messages[-1][2]
-    assert {'⚡ خرید اشتراک','💎 اشتراک‌های من','✧ راهنما','✦ پشتیبانی'} <= labels(keyboard)
-    assert all(item['style'] in ('primary','success','danger') for row in keyboard['inline_keyboard'] for item in row)
-    assert ('🔐 ادمین' in labels(keyboard)) == (user_id==999)
+    assert {'⚡ خرید اشتراک','💎 سرویس‌های من','📖 راهنما','🎧 پشتیبانی'} <= labels(keyboard)
+    assert all(item.get('style') in (None,'primary','success','danger') for row in keyboard['inline_keyboard'] for item in row)
+    assert ('🔐 مدیریت' in labels(keyboard)) == (user_id==999)
     if user_id == 999:
-        assert keyboard['inline_keyboard'][-1][0]['text'] == '🔐 ادمین'
+        assert keyboard['inline_keyboard'][-1][0]['text'] == '🔐 مدیریت'
         assert '📦 مدیریت موجودی' not in labels(keyboard)
     assert 'inline_keyboard' in tg.messages[-1][2]
     if user_id==42:
         assert tg.messages[-1][2]==MAIN_MENU
     await process_update(callback('menu:home', user_id=user_id, query_id='return-home'), store, tg, settings)
-    assert tg.messages[-2][2]==REMOVE_KEYBOARD
-    assert tg.messages[-1][2]==keyboard
+    assert tg.messages[-1][2]==keyboard and 'منوی اصلی' in tg.messages[-1][1]
     assert not any('keyboard' in (markup or {}) for _,_,markup in tg.messages)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('text,title', [
-    ('⚡ خرید اشتراک','پلن‌های اشتراک'),('/buy','پلن‌های اشتراک'),
-    ('💎 اشتراک‌های من','اشتراک‌های من'),('/orders','اشتراک‌های من'),
+    ('⚡ خرید اشتراک','فروشگاه اشتراک'),('/buy','فروشگاه اشتراک'),
+    ('💎 اشتراک‌های من','سرویس‌های من'),('/orders','سرویس‌های من'),
     ('✧ راهنما','راهنمای خرید'),('/help','راهنمای خرید'),
-    ('✦ پشتیبانی','پشتیبانی'),('🏠 منوی اصلی','گزینهٔ دلخواهتان'),
+    ('✦ پشتیبانی','پشتیبانی'),('🏠 منوی اصلی','از کجا شروع کنیم'),
     ('/myid','شناسهٔ تلگرام'),
 ])
 async def test_buyer_shortcuts_open_real_readonly_flows(text,title):
@@ -53,7 +52,7 @@ async def test_buyer_shortcuts_open_real_readonly_flows(text,title):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('text,title', [
-    ('🔐 مدیریت','ادمین'),('/admin','ادمین'),
+    ('🔐 مدیریت','مدیریت'),('/admin','مدیریت'),
     ('🧾 بررسی پرداخت‌ها','در انتظار بررسی'),('/review','در انتظار بررسی'),
     ('⏳ سفارش‌های منتظر موجودی','در انتظار موجودی'),('/waiting','در انتظار موجودی'),
     ('⚠️ ارسال‌های نیازمند بررسی','نیازمند بررسی ارسال'),('/issues','نیازمند بررسی ارسال'),
@@ -90,7 +89,8 @@ async def test_navigation_exits_input_mode_without_storing_button_or_deleting_hi
     nav=message('⚡ خرید اشتراک',user_id=999,message_id=20)
     await process_update(nav,store,tg,settings)
     assert await store.get_interaction(999) is None and await store.get_stock_input(999) is None
-    assert any('از حالت ورود قبلی خارج شدید' in text for _,text,_ in tg.messages)
+    # Only an unfinished admin task is worth a notice.
+    assert any('از حالت ورود قبلی خارج شدید' in text for _,text,_ in tg.messages) == (kind!='support_new')
     assert store.db.connection.execute('SELECT COUNT(*) FROM inventory_items').fetchone()[0]==0
     assert store.db.connection.execute('SELECT COUNT(*) FROM support_messages').fetchone()[0]==0
     await store.set_stock_input(999,50)

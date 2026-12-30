@@ -33,7 +33,7 @@ async def test_admin_order_pages_audit_and_no_secrets():
         row,_=await store.create_order(f'{i:032X}',42+i,25,str(i))
         await store.attach_receipt(42+i,20,'synthetic-receipt-id')
     await process_update(message('/admin',user_id=999),store,tg,settings)
-    assert tg.messages[-1][2]['inline_keyboard'][0][0]['text']=='🧾 بررسی پرداخت‌ها · 7'
+    assert tg.messages[-1][2]['inline_keyboard'][0][0]['text']=='🧾 بررسی پرداخت‌ها · ۷'
     await process_update(callback('adm:list:review:0',user_id=999),store,tg,settings)
     assert tg.messages[-1][1].count('شناسه:')==5
     assert 'adm:list:review:1' in str(tg.messages[-1][2])

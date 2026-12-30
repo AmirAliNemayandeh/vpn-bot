@@ -30,9 +30,9 @@ async def test_inline_admin_entry_and_return_do_not_reintroduce_bottom_keyboard(
         assert {btn['callback_data'] for btn in buttons}=={
             'adm:list:review:0','adm:list:waiting:0','adm:list:issues:0',
             'adm:tickets:0','stock:home','adm:guide','menu:home','wallet:admin:list:0',
-            'renew:admin:list:0'}
+            'renew:admin:list:0','acc:home'}
         await process_update(callback('menu:home',user_id=user_id,query_id='back'),store,tg,settings)
-        assert tg.messages[-2][2]==REMOVE_KEYBOARD
+        assert tg.messages[-1][2]['inline_keyboard']==home
     assert not any('keyboard' in (markup or {}) for _,_,markup in tg.messages)
     assert store.db.count_orders()==0
 

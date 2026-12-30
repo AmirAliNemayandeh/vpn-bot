@@ -102,7 +102,7 @@ async def test_concurrent_name_submissions_consume_one_draft(system):
                          send(system, message('نام دوم', message_id=101)))
     assert store.db.count_orders() == 1
     assert await store.get_purchase_input(42) is None
-    assert sum('💳 <b>سفارش کارت‌به‌کارت</b>' in text for _, text, _ in tg.messages) == 1
+    assert sum('💳 <b>پرداخت کارت‌به‌کارت</b>' in text for _, text, _ in tg.messages) == 1
 
 
 @pytest.mark.asyncio
@@ -287,7 +287,7 @@ async def test_plan_navigation_edits_only_same_bot_message(system):
     await send(system, callback('plan:25', query_id='detail', message_id=500))
     await send(system, callback('menu:plans', query_id='back', message_id=500))
     assert [item[1] for item in tg.edits] == [500,500,500]
-    assert 'پلن‌های اشتراک' in tg.edits[0][2] and '۳۰' not in tg.edits[0][2]
+    assert 'فروشگاه اشتراک' in tg.edits[0][2] and '۳۰' not in tg.edits[0][2]
     order = await buy(system, 'خرید تست', 100, bot_message_id=500)
     assert [item[1] for item in tg.edits] == [500]*5
     assert order['public_code'] in tg.edits[-1][2] and order['id'] not in tg.edits[-1][2]

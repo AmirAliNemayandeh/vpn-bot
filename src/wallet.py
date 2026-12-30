@@ -1,10 +1,11 @@
 """Private referral and wallet conversations."""
 import re
 from html import escape
+from urllib.parse import quote
 
 from admin_notify import notify_admins
 from buyer import valid_page, valid_order
-from menu import BACK_MENU, button, page_buttons
+from menu import BACK_MENU, button, copy_button, fa, page_buttons, toman
 from ui_state import leave_input_mode
 
 
@@ -19,47 +20,65 @@ def parse_amount(value):
     return amount if 1<=amount<=1_000_000_000 else None
 
 
-async def show_wallet(user_id,store,telegram):
-    await store.insert_user(user_id)
-    balance=await store.wallet_balance(user_id)
-    open_item=await store.open_topup(user_id)
-    rows=[[button('➕ افزایش موجودی','wallet:add','success')]]
-    if open_item:
-        status={'draft':'در انتظار تأیید مبلغ','awaiting_receipt':'در انتظار رسید','pending_review':'در انتظار بررسی مدیر'}[open_item['status']]
-        text=f'👛 <b>کیف پول</b>\nموجودی: <b>{balance:,} تومان</b>\n\nشارژ باز: {open_item["amount_toman"]:,} تومان · {status}'
-        if open_item['status']=='draft':
-            rows.insert(0,[button('✅ تأیید مبلغ شارژ',f'wallet:confirm:{open_item["id"]}')])
-            rows.insert(1,[button('لغو و ورود مبلغ جدید',f'wallet:cancel:{open_item["id"]}','danger')])
-        elif open_item['status'] in ('awaiting_receipt','pending_review'):
-            rows.insert(0,[button('ارسال رسید',f'wallet:receipt:{open_item["id"]}')])
-    else:
-        text=f'👛 <b>کیف پول</b>\nموجودی: <b>{balance:,} تومان</b>\n\nبرای شارژ، مبلغ را به تومان وارد کنید. پس از تأیید مبلغ، شماره کارت نمایش داده می‌شود.'
-    rows += [[button('⚡ خرید اشتراک','menu:plans')],[button('↩️ منو','menu:home')]]
-    await telegram.send_message(user_id,text,{'inline_keyboard':rows})
+_usernames={}
 
 
-async def show_referrals(user_id,store,telegram,settings,page=0):
-    await store.insert_user(user_id)
-    username=settings.bot_username
+async def referral_link(user_id,telegram,settings):
+    """The customer's own invite link, or None while the bot's username is unknown."""
+    username=settings.bot_username or _usernames.get('bot')
     if not username:
         result=await telegram.call('getMe',{})
         info=result.get('result') if isinstance(result,dict) else None
         username=info.get('username') if isinstance(info,dict) else None
     if not isinstance(username,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}',username):
-        await telegram.send_message(user_id,'لینک دعوت بات اکنون در دسترس نیست؛ بعداً دوباره تلاش کنید.',BACK_MENU)
+        return None
+    if not settings.bot_username:
+        _usernames['bot']=username
+    return f'https://t.me/{username}?start=r{user_id}'
+
+
+async def show_wallet(user_id,store,telegram):
+    await store.insert_user(user_id)
+    balance=await store.wallet_balance(user_id)
+    open_item=await store.open_topup(user_id)
+    rows=[]
+    head=f'👛 <b>کیف پول</b>\n\n<blockquote>موجودی: <b>{toman(balance)}</b></blockquote>\n\n'
+    if open_item:
+        status={'draft':'منتظر تأیید مبلغ','awaiting_receipt':'منتظر عکس رسید','pending_review':'رسید در حال بررسی'}[open_item['status']]
+        text=head+f'🕓 شارژ در جریان: <b>{toman(open_item["amount_toman"])}</b>\nوضعیت: {status}'
+        if open_item['status']=='draft':
+            rows.append([button('✅ تأیید مبلغ',f'wallet:confirm:{open_item["id"]}','success'),
+                         button('✏️ تغییر مبلغ',f'wallet:cancel:{open_item["id"]}')])
+        elif open_item['status'] in ('awaiting_receipt','pending_review'):
+            rows.append([button('ارسال رسید',f'wallet:receipt:{open_item["id"]}','success')])
+    else:
+        text=head+'با موجودی کیف پول، سرویس بدون فرستادن رسید خریده می‌شود. جایزهٔ دعوت دوستان هم همین‌جا می‌آید.'
+        rows.append([button('➕ افزایش موجودی','wallet:add','success')])
+    rows += [[button('⚡ خرید اشتراک','menu:plans'),button('🎁 دریافت جایزه','menu:referral')],[button('↩️ منوی اصلی','menu:home')]]
+    await telegram.send_message(user_id,text,{'inline_keyboard':rows})
+
+
+async def show_referrals(user_id,store,telegram,settings,page=0):
+    await store.insert_user(user_id)
+    link=await referral_link(user_id,telegram,settings)
+    if not link:
+        await telegram.send_message(user_id,'لینک دعوت الان در دسترس نیست؛ کمی بعد دوباره امتحان کنید.',BACK_MENU)
         return
     total=await store.referral_total(user_id)
     members=await store.referral_stats(user_id,page)
-    link=f'https://t.me/{username}?start=r{user_id}'
-    lines=['👥 <b>زیرمجموعه‌گیری</b>',
-           f'لینک دعوت اختصاصی شما:\n<a href="{escape(link)}">باز کردن لینک دعوت</a>\n<code>{escape(link)}</code>',
-           f'زیرمجموعه‌ها: {total["members"]} نفر',
-           f'پورسانت دریافت‌شده: {total["earned_toman"]:,} تومان',
-           'از هر خرید موفق زیرمجموعه، ۲۰٪ مبلغ خرید پس از تحویل سرویس به کیف پول شما افزوده می‌شود.',
-           f'\n<b>زیرمجموعه‌ها · صفحه {page+1}</b>']
-    lines += [f'<code>{r["telegram_user_id"]}</code> · سود: {r["earned_toman"]:,} تومان' for r in members[:10]] or ['هنوز زیرمجموعه‌ای ندارید.']
-    rows=page_buttons('ref',page,len(members)>10)
-    rows.append([button('↩️ منو','menu:home')])
+    lines=['🎁 <b>دعوت دوستان (دریافت جایزه)</b>\n',
+           '<b>۲۰٪</b> از هر خرید و تمدید دوستانتان به کیف پول شما می‌آید؛ خودکار و بعد از تحویل سرویس.\n',
+           f'<blockquote>👥 دوستان دعوت‌شده: <b>{fa(total["members"])} نفر</b>\n'
+           f'💰 جایزهٔ دریافت‌شده: <b>{toman(total["earned_toman"])}</b></blockquote>\n',
+           f'🔗 <b>لینک اختصاصی شما</b> (با لمس کپی می‌شود)\n<code>{escape(link)}</code>']
+    if members:
+        lines.append('\n<b>دوستان شما</b>'+(f' · صفحهٔ {fa(page+1)}' if page else ''))
+        lines+=[f'<code>{r["telegram_user_id"]}</code>  {toman(r["earned_toman"])}' for r in members[:10]]
+    share=f'https://t.me/share/url?url={quote(link,safe="")}&text={quote("با این لینک وارد بات AF VPN شو:")}'
+    rows=[[{'text':'📨 فرستادن برای دوستان','url':share,'style':'primary'}],
+          [copy_button('📋 کپی لینک',link),button('👛 کیف پول','menu:wallet')]]
+    rows+=page_buttons('ref',page,len(members)>10)
+    rows.append([button('↩️ منوی اصلی','menu:home')])
     await telegram.send_message(user_id,'\n'.join(lines),{'inline_keyboard':rows})
 
 
@@ -68,11 +87,20 @@ def topup_actions(topup_id):
                                [button('↩️ کیف پول','menu:wallet')]]}
 
 
+def topup_card_actions(topup,settings):
+    """While the card is on screen, the next photo is already the receipt; copying comes first."""
+    return {'inline_keyboard':[[copy_button('📋 کپی کارت',settings.card_number),
+                                copy_button('📋 کپی مبلغ',str(topup['amount_toman']))],
+                               [button('↩️ کیف پول','menu:wallet')]]}
+
+
 def topup_card_text(topup,settings):
-    return (f'💳 <b>شارژ کیف پول</b>\nمبلغ: <b>{topup["amount_toman"]:,} تومان</b>\n'
-            f'شماره کارت: <code>{escape(settings.card_number)}</code>\n'
-            f'به نام: <b>{escape(settings.card_holder)}</b>\n\n'
-            'پس از واریز، «ارسال رسید» را بزنید و تصویر رسید را بفرستید. مبلغ فقط پس از بررسی و تأیید مدیر به کیف پول افزوده می‌شود.')
+    return (f'💳 <b>شارژ کیف پول</b>\n\n<blockquote>💰 مبلغ: <b>{toman(topup["amount_toman"])}</b>\n'
+            f'🏦 شماره کارت:\n<code>{escape(settings.card_number)}</code>\n'
+            f'👤 به نام: <b>{escape(settings.card_holder)}</b></blockquote>\n\n'
+            '<b>۱.</b> همین مبلغ را واریز کنید.\n'
+            '<b>۲.</b> 📷 عکس رسید را بفرستید.\n'
+            '<b>۳.</b> بعد از تأیید مدیر، موجودی اضافه می‌شود.')
 
 
 async def wallet_callback(callback,store,telegram,settings):
@@ -102,7 +130,7 @@ async def wallet_callback(callback,store,telegram,settings):
             return True
         await leave_input_mode(user_id,store,telegram)
         await store.begin_wallet_amount(user_id)
-        await telegram.send_message(user_id,'مبلغ شارژ را به تومان، فقط به صورت عدد، بفرستید (حداکثر ۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان).',BACK_MENU)
+        await telegram.send_message(user_id,'➕ <b>افزایش موجودی</b>\n\nمبلغ را به تومان و فقط با عدد بفرستید. مثلاً <code>200000</code>',BACK_MENU)
         return True
     parts=data.split(':')
     if len(parts)==3 and parts[1] in ('confirm','receipt') and valid_order(parts[2]):
@@ -117,8 +145,7 @@ async def wallet_callback(callback,store,telegram,settings):
         else:
             topup=None
         if topup and topup['status'] in ('awaiting_receipt','pending_review'):
-            await telegram.send_message(user_id,topup_card_text(topup,settings)+
-                                        '\n\n📷 عکس رسید را بفرستید؛ تصویر بعدی برای همین شارژ ثبت می‌شود.',topup_actions(topup['id']))
+            await telegram.send_message(user_id,topup_card_text(topup,settings),topup_card_actions(topup,settings))
         else:
             await telegram.send_message(user_id,'این درخواست شارژ در دسترس نیست.',BACK_MENU)
         return True
@@ -126,7 +153,7 @@ async def wallet_callback(callback,store,telegram,settings):
         cancelled=await store.cancel_topup_draft(parts[2],user_id)
         if cancelled:
             await telegram.send_message(user_id,'مبلغ قبلی لغو شد؛ می‌توانید مبلغ تازه وارد کنید.',
-                                        {'inline_keyboard':[[button('➕ مبلغ جدید','wallet:add')]]})
+                                        {'inline_keyboard':[[button('➕ مبلغ جدید','wallet:add','success')],[button('↩️ کیف پول','menu:wallet')]]})
         else:
             await show_wallet(user_id,store,telegram)
         return True
@@ -137,15 +164,15 @@ async def wallet_callback(callback,store,telegram,settings):
         if len(parts)==4 and parts[2]=='list' and valid_page(parts[3]):
             page=int(parts[3])
             items=await store.pending_topups(page)
-            lines=[f'🧾 <b>شارژهای منتظر بررسی · صفحه {page+1}</b>']
+            lines=[f'🧾 <b>شارژهای منتظر بررسی · صفحهٔ {fa(page+1)}</b>']
             rows=[]
             for item in items[:10]:
-                lines.append(f'<code>{item["id"][:8]}</code> · کاربر <code>{item["user_id"]}</code> · {item["amount_toman"]:,} تومان')
+                lines.append(f'<code>{item["id"][:8]}</code> · کاربر <code>{item["user_id"]}</code> · {toman(item["amount_toman"])}')
                 rows.append([button(f'رسید {item["id"][:8]}',f'wallet:admin:view:{item["id"]}')])
             if not items:
                 lines.append('موردی وجود ندارد.')
             rows+=page_buttons('wallet:admin:list',page,len(items)>10)
-            rows.append([button('↩️ ادمین','adm:home')])
+            rows.append([button('↩️ مدیریت','adm:home')])
             await telegram.send_message(user_id,'\n'.join(lines),{'inline_keyboard':rows})
             return True
         if len(parts)==4 and valid_order(parts[3]) and parts[2] in ('view','approve','confirm','reject','back'):
@@ -155,7 +182,7 @@ async def wallet_callback(callback,store,telegram,settings):
                 return True
             if parts[2] in ('view','back'):
                 await telegram.send_photo(user_id,topup['receipt_file_id'],
-                    f'🧾 شارژ کیف پول\nکاربر: <code>{topup["user_id"]}</code>\nمبلغ: {topup["amount_toman"]:,} تومان\n'
+                    f'🧾 شارژ کیف پول\nکاربر: <code>{topup["user_id"]}</code>\nمبلغ: {toman(topup["amount_toman"])}\n'
                     'پیش از تأیید، واریز را در بانک بررسی کنید.',
                     {'inline_keyboard':[[button('✅ تأیید',f'wallet:admin:approve:{topup["id"]}','success')],
                                         [button('❌ رد',f'wallet:admin:reject:{topup["id"]}','danger')]]})
@@ -163,7 +190,7 @@ async def wallet_callback(callback,store,telegram,settings):
             if parts[2]=='approve':
                 await store.prompt_topup_approval(topup['id'])
                 await telegram.send_message(user_id,
-                    f'آیا واریز واقعی {topup["amount_toman"]:,} تومان برای کاربر <code>{topup["user_id"]}</code> را در بانک دیده‌اید؟',
+                    f'آیا واریز واقعی {toman(topup["amount_toman"])} برای کاربر <code>{topup["user_id"]}</code> را در بانک دیده‌اید؟',
                     {'inline_keyboard':[[button('✅ واریز را در بانک دیدم',f'wallet:admin:confirm:{topup["id"]}','success')],
                                         [button('↩️ برگشت',f'wallet:admin:back:{topup["id"]}')]]})
                 return True
@@ -172,9 +199,11 @@ async def wallet_callback(callback,store,telegram,settings):
             if changed:
                 if decision=='approved':
                     await telegram.send_message(topup['user_id'],
-                        f'✅ شارژ {topup["amount_toman"]:,} تومانی تأیید شد و به کیف پول شما اضافه شد.',BACK_MENU)
+                        f'✅ شارژ <b>{toman(topup["amount_toman"])}</b> به کیف پول شما اضافه شد.',
+                        {'inline_keyboard':[[button('⚡ خرید اشتراک','menu:plans','primary'),button('👛 کیف پول','menu:wallet')]]})
                 else:
-                    await telegram.send_message(topup['user_id'],'❌ رسید شارژ کیف پول رد شد؛ برای پیگیری با پشتیبانی تماس بگیرید.',BACK_MENU)
+                    await telegram.send_message(topup['user_id'],'❌ <b>رسید شارژ کیف پول رد شد</b>\nاگر واریز کرده‌اید، به پشتیبانی پیام دهید.',
+                        {'inline_keyboard':[[button('🎧 پشتیبانی','menu:support','primary')],[button('↩️ منوی اصلی','menu:home')]]})
             await telegram.send_message(user_id,'شارژ تأیید شد.' if changed and decision=='approved' else
                                         'رسید رد شد.' if changed else 'این شارژ قبلاً بررسی شده است.',BACK_MENU)
             return True
@@ -198,11 +227,11 @@ async def wallet_amount_message(message,store,telegram):
         return True
     amount=parse_amount(value)
     if amount is None:
-        await telegram.send_message(user_id,'مبلغ معتبر به تومان وارد کنید؛ عددی بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰.',BACK_MENU)
+        await telegram.send_message(user_id,'این مبلغ خوانده نشد. فقط عدد و به تومان بفرستید؛ مثلاً <code>200000</code>',BACK_MENU)
         return True
     topup=await store.save_topup_amount(user_id,message_id,amount)
     if topup:
-        await telegram.send_message(user_id,f'مبلغ شارژ: <b>{amount:,} تومان</b>\nاگر درست است، تأیید کنید تا شماره کارت نمایش داده شود.',
+        await telegram.send_message(user_id,f'مبلغ شارژ: <b>{toman(amount)}</b>\nاگر درست است تأیید کنید تا شماره کارت را ببینید.',
             {'inline_keyboard':[[button('✅ تأیید مبلغ',f'wallet:confirm:{topup["id"]}','success')],
                                 [button('↩️ کیف پول','menu:wallet')]]})
     else:
@@ -226,10 +255,10 @@ async def wallet_photo(message,store,telegram,settings):
     topup,attached=(prior,False) if prior else await store.attach_topup_receipt(user_id,message_id,file_id)
     if topup and topup['status']=='pending_review':
         await notify_admins(f"wallet-topup:{topup['id']}:{topup['receipt_message_id']}",store,telegram,settings,
-            f'🧾 <b>رسید شارژ کیف پول</b>\nکاربر: <code>{user_id}</code>\nمبلغ: <b>{topup["amount_toman"]:,} تومان</b>\n'
+            f'🧾 <b>رسید شارژ کیف پول</b>\nکاربر: <code>{user_id}</code>\nمبلغ: <b>{toman(topup["amount_toman"])}</b>\n'
             'تصویر رسید به‌تنهایی اثبات واریز نیست؛ تراکنش را در بانک بررسی کنید.',
             {'inline_keyboard':[[button('✅ تأیید',f'wallet:admin:approve:{topup["id"]}','success')],
                                 [button('❌ رد',f'wallet:admin:reject:{topup["id"]}','danger')]]},photo=topup['receipt_file_id'])
         if attached:
-            await telegram.send_message(user_id,'🧾 رسید شارژ ثبت شد و در انتظار بررسی مدیر است.\nبرای فرستادن عکس جدید، «ارسال رسید» را بزنید.',topup_actions(topup['id']))
+            await telegram.send_message(user_id,'🧾 <b>رسید شارژ ثبت شد</b>\nنتیجهٔ بررسی همین‌جا خبر داده می‌شود. اگر عکس اشتباه بود، «ارسال رسید» را بزنید.',topup_actions(topup['id']))
     return True

@@ -69,7 +69,7 @@ async def test_topup_review_wallet_purchase_and_commission_are_idempotent(system
     assert await store.wallet_balance(10)==35000
     assert db.connection.execute("SELECT COUNT(*) FROM wallet_transactions WHERE kind='purchase'").fetchone()[0]==1
     await process_update(callback('menu:referral',user_id=10,query_id='ref'),store,tg,settings)
-    assert '35,000 تومان' in tg.messages[-1][1]
+    assert '۳۵٬۰۰۰ تومان' in tg.messages[-1][1]
 
 
 @pytest.mark.asyncio

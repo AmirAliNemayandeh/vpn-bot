@@ -69,12 +69,12 @@ class OrderInputStore:
             insert=self.db.prepare(
                 'INSERT OR IGNORE INTO purchase_drafts(id,buyer_id,plan_id,source_callback_id,public_code,bot_message_id,payment_method,custom_token) '
                 "SELECT ?,?,id,?,?,?,?,? FROM plans WHERE id=? AND active=1 AND ("
-                "(category!='custom' AND ? IS NULL AND EXISTS "
-                "(SELECT 1 FROM inventory_items WHERE plan_id=plans.id AND status='available')) "
+                "(category!='custom' AND ? IS NULL AND (?=1 OR EXISTS "
+                "(SELECT 1 FROM inventory_items WHERE plan_id=plans.id AND status='available'))) "
                 "OR (category='custom' AND EXISTS (SELECT 1 FROM custom_plan_inputs "
                 "WHERE user_id=? AND token=? AND volume_gb=plans.volume_gb)))"
             ).bind(draft_id,user_id,callback_id,'S'+uuid4().hex[:8].upper(),bot_message_id,payment_method,
-                   custom_token,plan_id,custom_token,user_id,custom_token)
+                   custom_token,plan_id,custom_token,int(self.auto_provision),user_id,custom_token)
             if custom_token is None:
                 result=await insert.run()
             else:

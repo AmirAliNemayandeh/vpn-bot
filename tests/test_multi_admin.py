@@ -41,7 +41,7 @@ async def test_separate_admin_entry_tools_and_exit(user_id):
         assert not any('adm:list:' in str(markup) for _,_,markup in tg.messages)
     else:
         assert tg.messages[-2][2] == REMOVE_KEYBOARD
-        assert 'ادمین' in tg.messages[-1][1]
+        assert 'مدیریت' in tg.messages[-1][1]
         assert 'adm:list:review:0' in str(tg.messages[-1][2])
         await process_update(message('🏠 منوی اصلی',user_id=user_id,message_id=3),store,tg,settings)
         assert tg.messages[-2][2] == REMOVE_KEYBOARD

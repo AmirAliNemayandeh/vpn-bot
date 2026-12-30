@@ -38,7 +38,7 @@ async def test_standby_reads_a_telegram_callback_and_shows_the_live_catalog(tmp_
     assert next_offset == 11
     keyboard = telegram.edits[-1][3]["inline_keyboard"]
     plan = next(button for row in keyboard for button in row if button["callback_data"] == "plan:102")
-    assert "450,000 تومان" in plan["text"]
+    assert "۴۵۰٬۰۰۰ تومان" in plan["text"]
 
 
 @pytest.mark.asyncio
@@ -49,7 +49,7 @@ async def test_catalog_mode_shows_prices_without_accepting_checkout(tmp_path):
     with closing(sqlite3.connect(snapshot, autocommit=True)) as connection:
         store = Store(SQLiteStoreAdapter(connection))
         await catalog_update(callback("menu:unlimited", message_id=50), store, telegram, None)
-        assert "450,000 تومان" in str(telegram.edits[-1][3])
+        assert "۴۵۰٬۰۰۰ تومان" in str(telegram.edits[-1][3])
         await catalog_update(callback("order:create:102"), store, telegram, None)
         assert telegram.answers[-1][2] is True
         await catalog_update(callback("menu:custom", query_id="enter", message_id=50), store, telegram, None)
@@ -57,7 +57,7 @@ async def test_catalog_mode_shows_prices_without_accepting_checkout(tmp_path):
         quote_callback = telegram.edits[-1][3]["inline_keyboard"][1][0]["callback_data"]
         await catalog_update(callback(quote_callback, query_id="quote", message_id=50), store, telegram, None)
         quote = telegram.edits[-1]
-        assert "400,000 تومان" in quote[2]
+        assert "۴۰۰٬۰۰۰ تومان" in quote[2]
         assert "custom:card:" not in str(quote[3]) and "custom:wallet:" not in str(quote[3])
         assert connection.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
 

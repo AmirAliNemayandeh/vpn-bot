@@ -1,0 +1,7 @@
+.private
+.venv
+.wrangler
+.dev.vars*
+backups
+.git
+**/__pycache__

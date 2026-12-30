@@ -56,7 +56,8 @@ async def setup_payment(kind):
 async def test_receipt_button_prompts_for_new_photo_and_preserves_old_replays(kind):
     store, tg, send, payment, get_payment, receipt, approve, confirm = await setup_payment(kind)
     assert 'شماره کارت:' in tg.messages[-1][1]
-    assert tg.messages[-1][2]['inline_keyboard'][0][0]['text'] == 'ارسال رسید'
+    # The payment screen takes the photo without a button; its first row copies the card and the amount.
+    assert all('copy_text' in item for item in tg.messages[-1][2]['inline_keyboard'][0])
     await send(callback(receipt, query_id='first-photo'))
     original = message(photo='first-receipt', message_id=100)
     await send(original)

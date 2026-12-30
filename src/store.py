@@ -1,9 +1,12 @@
 """D1 persistence for orders. Conditional writes make webhook retries harmless."""
+import discounts
 from support_store import SupportStore
 from admin_store import AdminStore
 from order_input_store import OrderInputStore
 from wallet_store import WalletStore
 from renewal_store import RenewalStore
+from extras_store import ExtrasStore
+from accounting_store import AccountingStore
 from uuid import uuid4
 
 
@@ -13,7 +16,10 @@ def changed(result) -> bool:
     return result.meta.changes > 0
 
 
-class Store(SupportStore, AdminStore, OrderInputStore, WalletStore, RenewalStore):
+class Store(SupportStore, AdminStore, OrderInputStore, WalletStore, RenewalStore, AccountingStore, ExtrasStore):
+    # True when the panel creates links on demand, so sales do not need stock.
+    auto_provision = False
+
     def __init__(self, db):
         self.db = db
 
@@ -29,14 +35,19 @@ class Store(SupportStore, AdminStore, OrderInputStore, WalletStore, RenewalStore
             "FROM plans WHERE active = 1 AND category != 'custom' "
             "AND (? IS NULL OR category = ?) ORDER BY volume_gb, id"
         ).bind(category, category).run()
-        return result.results
+        return [self._sellable(row) for row in result.results]
+
+    def _sellable(self, plan):
+        if plan and self.auto_provision:
+            plan = dict(plan, available_count=max(plan['available_count'], 1))
+        return plan
 
     async def get_plan(self, plan_id: int):
-        return await self.db.prepare(
+        return self._sellable(await self.db.prepare(
             "SELECT id, name, price_toman, duration_days, volume_gb, category, "
             "(SELECT COUNT(*) FROM inventory_items WHERE plan_id = plans.id AND status = 'available') AS available_count "
             "FROM plans WHERE id = ? AND active = 1 LIMIT 1"
-        ).bind(plan_id).first()
+        ).bind(plan_id).first())
 
     async def get_order(self, order_id: str):
         return await self.db.prepare("SELECT * FROM orders WHERE id = ? LIMIT 1").bind(order_id).first()
@@ -85,21 +96,24 @@ class Store(SupportStore, AdminStore, OrderInputStore, WalletStore, RenewalStore
                            display_name=None, name_key=None, public_code=None, payment_method='card'):
         if payment_method not in ('card', 'wallet'):
             raise ValueError('Invalid payment method')
+        await discounts.reserve(self, order_id, user_id)
         result = await self.db.prepare(
             "INSERT OR IGNORE INTO orders "
             "(id, buyer_id, plan_id, plan_name, amount_toman, duration_days, volume_gb, source_callback_id,display_name,display_name_key,public_code,payment_method,status,unlimited) "
-            "SELECT ?, ?, id, name, price_toman, duration_days, volume_gb, ?,?,?,?,?,CASE WHEN ?='wallet' THEN 'approved' ELSE 'awaiting_receipt' END, category='unlimited' "
+            "SELECT ?, ?, id, name, price_toman - price_toman * COALESCE((SELECT percent FROM order_discounts WHERE order_id=?),0) / 100, duration_days, volume_gb, ?,?,?,?,?,CASE WHEN ?='wallet' THEN 'approved' ELSE 'awaiting_receipt' END, category='unlimited' "
             "FROM plans WHERE id = ? AND active = 1 AND ("
-            "(category != 'custom' AND EXISTS (SELECT 1 FROM inventory_items "
-            "WHERE plan_id = plans.id AND status = 'available')) "
+            "(category != 'custom' AND (?=1 OR EXISTS (SELECT 1 FROM inventory_items "
+            "WHERE plan_id = plans.id AND status = 'available'))) "
             "OR (category = 'custom' AND EXISTS (SELECT 1 FROM purchase_drafts "
             "WHERE id=? AND plan_id=plans.id AND buyer_id=? AND source_callback_id=? AND custom_token IS NOT NULL)))"
-        ).bind(order_id, user_id, callback_id,display_name,name_key,public_code or 'S'+uuid4().hex[:8].upper(),
-               payment_method,payment_method,plan_id,order_id,user_id,callback_id).run()
+        ).bind(order_id, user_id, order_id, callback_id,display_name,name_key,public_code or 'S'+uuid4().hex[:8].upper(),
+               payment_method,payment_method,plan_id,int(self.auto_provision),order_id,user_id,callback_id).run()
         # A retry finds only this source's order; another order never substitutes it.
         order = await self.db.prepare(
             "SELECT * FROM orders WHERE source_callback_id = ? AND buyer_id = ? LIMIT 1"
         ).bind(callback_id, user_id).first()
+        if order:
+            await discounts.consume(self, order['id'], user_id)
         return order, changed(result)
 
     async def attach_receipt(self, user_id: int, message_id: int, file_id: str, order_id=None):

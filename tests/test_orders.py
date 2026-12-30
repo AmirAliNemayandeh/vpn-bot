@@ -252,7 +252,7 @@ async def test_uncertain_telegram_send_keeps_same_link_reserved(system):
 
     class UncertainTelegram(FakeTelegram):
         async def send_message(self, chat_id, text, markup):
-            if chat_id == 42 and text.startswith("📦"):
+            if chat_id == 42 and text.startswith("🎉"):
                 self.messages.append((chat_id, text, markup))
                 raise RuntimeError("lost Telegram response")
             await super().send_message(chat_id, text, markup)

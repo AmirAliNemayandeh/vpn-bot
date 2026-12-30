@@ -3,6 +3,7 @@ import asyncio
 import pytest
 
 from fakes import FakeD1, FakeTelegram, add_fake_stock, callback, fake_vault, message
+from menu import toman
 from service import Settings, process_update
 from store import Store
 
@@ -28,7 +29,7 @@ async def test_catalog_menu_and_unlimited_order(bot):
     store, telegram, settings, send = bot
     await send(message("/buy", message_id=50))
     assert list(buttons(telegram.messages[-1][2])) == [
-        "menu:unlimited", "menu:volume", "menu:custom", "menu:home"
+        "menu:volume", "menu:unlimited", "menu:custom", "menu:home"
     ]
 
     for category, expected in {
@@ -39,7 +40,7 @@ async def test_catalog_menu_and_unlimited_order(bot):
         menu = buttons(telegram.edits[-1][3])
         assert list(menu) == [*(f"plan:{plan_id}" for plan_id in expected), "menu:plans"]
         for plan_id, price in expected.items():
-            assert f"{price:,} تومان" in menu[f"plan:{plan_id}"]
+            assert toman(price) in menu[f"plan:{plan_id}"]
 
     await send(callback("plan:104", query_id="retired", message_id=51))
     assert "پیدا نشد یا دیگر فعال نیست" in telegram.edits[-1][2]
@@ -47,7 +48,7 @@ async def test_catalog_menu_and_unlimited_order(bot):
     await add_fake_stock(store, settings.vault, 102)
     await send(callback("plan:102", query_id="details", message_id=51))
     assert "حجم: <b>نامحدود</b>" in telegram.edits[-1][2]
-    assert "30 روز" in telegram.edits[-1][2]
+    assert "۳۰ روز" in telegram.edits[-1][2]
     assert list(buttons(telegram.edits[-1][3]))[-1] == "menu:unlimited"
     await send(callback("order:create:102", query_id="buy", message_id=51))
     await send(message("اشتراک خانواده", message_id=52))
@@ -65,8 +66,8 @@ async def test_custom_card_order_keeps_quote_and_can_be_delivered(bot):
     await send(volume)
     durations = buttons(telegram.edits[-1][3])
     assert list(durations.values())[:3] == [
-        "1 ماهه · 300,000 تومان", "2 ماهه · 400,000 تومان",
-        "4 ماهه · 600,000 تومان",
+        "۱ ماهه  |  ۳۰۰٬۰۰۰ تومان", "۲ ماهه  |  ۴۰۰٬۰۰۰ تومان",
+        "۴ ماهه  |  ۶۰۰٬۰۰۰ تومان",
     ]
     quote = list(durations)[1]
     retired_quote = quote.rsplit(":", 1)[0] + ":3"
@@ -75,7 +76,7 @@ async def test_custom_card_order_keeps_quote_and_can_be_delivered(bot):
     await send(callback(retired_quote.replace(":quote:", ":card:"), query_id="retired-card", message_id=100))
     assert await store.get_purchase_input(42) is None
     await send(callback(quote, query_id="quote", message_id=100))
-    assert "400,000 تومان" in telegram.edits[-1][2]
+    assert "۴۰۰٬۰۰۰ تومان" in telegram.edits[-1][2]
     card, wallet = list(buttons(telegram.edits[-1][3]))[:2]
     await send(callback(card, user_id=43, query_id="other-buyer"))
     assert await store.get_purchase_input(43) is None
@@ -92,7 +93,7 @@ async def test_custom_card_order_keeps_quote_and_can_be_delivered(bot):
     order = await store.latest_order(42)
     assert (order["amount_toman"], order["duration_days"], order["volume_gb"]) == (400000, 60, 50)
     assert store.db.count_orders() == 1
-    assert "400,000 تومان" in telegram.edits[-1][2]
+    assert "۴۰۰٬۰۰۰ تومان" in telegram.edits[-1][2]
 
     order_id = order["id"]
     await send(callback(f"receipt:for:{order_id}", query_id="receipt"))
