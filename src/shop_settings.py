@@ -39,6 +39,7 @@ CHECKS = {
     "card_number": _card,
     "card_holder": _text(100, True),
     "notice": _text(300),
+    "service_status": lambda value: value if value in ("ok", "degraded", "down") else "ok",
     "trial_mb": _number(50, 10240),
     "cost_per_gb": _number(0, 1_000_000),
     "custom_gb_price": _number(100, 1_000_000),
@@ -61,6 +62,8 @@ async def apply_overrides(settings, store):
         changes["card_holder"] = values["card_holder"]
     if "notice" in values:
         changes["notice"] = values["notice"]
+    if "service_status" in values:
+        changes["service_status"] = values["service_status"]
     if "cost_per_gb" in values:
         changes["cost_per_gb"] = int(values["cost_per_gb"])
     if "sales_open" in values:

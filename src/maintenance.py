@@ -58,6 +58,7 @@ async def run_maintenance(store, telegram, settings):
             await telegram.send_message(order['buyer_id'],
                 f'{text}\n\n📦 {escape(order_label(order))} · <code>{order_ref(order)}</code>',
                 {'inline_keyboard': [[button('🔄 تمدید اشتراک', f'renew:ask:{order["id"]}', 'success')],
+                                     *([[button('🔁 خرید دوباره', f'again:{order["id"]}')]] if kind == 'ended' else []),
                                      [button('📊 وضعیت مصرف', f'ord:{order["id"]}')]]})
         except Exception as error:
             print('maintenance failed for one client:', type(error).__name__, error)

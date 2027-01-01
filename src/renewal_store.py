@@ -1,6 +1,8 @@
 """Persistent, source-bound manual renewal requests."""
 from uuid import uuid4
 
+import discounts
+
 
 class RenewalStore:
     async def renewal_for_source(self, callback_id, buyer_id):
@@ -21,13 +23,20 @@ class RenewalStore:
     async def get_renewal(self, renewal_id):
         return await self.db.prepare('SELECT * FROM renewals WHERE id=?').bind(renewal_id).first()
 
-    async def create_renewal(self, order_id, buyer_id, callback_id):
+    async def create_renewal(self, order_id, buyer_id, callback_id, wallet=False):
+        renewal_id=uuid4().hex.upper()
+        plan=await self.db.prepare('SELECT p.price_toman FROM orders o JOIN plans p ON p.id=o.plan_id '
+                                   'WHERE o.id=? AND o.buyer_id=?').bind(order_id,buyer_id).first()
+        if plan and not await self.open_renewal(order_id):
+            await discounts.reserve(self,renewal_id,buyer_id,plan['price_toman'],wallet)
         result=await self.db.prepare(
             'INSERT OR IGNORE INTO renewals(id,order_id,buyer_id,amount_toman,duration_days,volume_gb,source_callback_id) '
-            'SELECT ?,o.id,o.buyer_id,p.price_toman,p.duration_days,p.volume_gb,? '
+            'SELECT ?,o.id,o.buyer_id,' + discounts.priced('p.price_toman') + ',p.duration_days,p.volume_gb,? '
             'FROM orders o JOIN plans p ON p.id=o.plan_id '
             "WHERE o.id=? AND o.buyer_id=? AND o.status='delivered' AND p.active=1"
-        ).bind(uuid4().hex.upper(),callback_id,order_id,buyer_id).run()
+        ).bind(renewal_id,renewal_id,callback_id,order_id,buyer_id).run()
+        if result.meta.changes:
+            await discounts.consume(self,renewal_id,buyer_id)
         renewal=await self.renewal_for_source(callback_id,buyer_id)
         if renewal is None:
             renewal=await self.open_renewal(order_id)

@@ -13,6 +13,16 @@ from uuid import uuid4
 
 from maintenance import days_left
 from miniapp_page import PAGE, HEADERS
+from connect_page import PAGE as CONNECT_PAGE
+import addons
+import club
+import ratings
+from web_admin import handle_panel
+import reseller
+from user_names import remember
+import gifts
+import weekly
+from menu import connect_url
 from admin_api import handle_admin
 from shop_settings import apply_overrides
 from support import app_send, app_thread
@@ -108,6 +118,9 @@ async def _data(user_id, store, telegram, settings):
     for row in orders[:LIVE_LIMIT]:
         order = await store.get_order(row['id'])
         services.append(await _service(order, store, settings))
+    for item in services:
+        item['connect'] = connect_url(settings.miniapp_url, item['link']) if item['link'] else None
+    growth = await club.config(store)
     plans = [{'id': p['id'], 'name': p['name'], 'price': p['price_toman'], 'days': p['duration_days'],
               'volume': p['volume_gb'], 'category': p['category']} for p in await store.list_plans()]
     return {'services': services, 'waiting': waiting, 'plans': plans,
@@ -115,7 +128,12 @@ async def _data(user_id, store, telegram, settings):
             'card': {'number': settings.card_number, 'holder': settings.card_holder},
             'wallet': await store.wallet_balance(user_id),
             'referral': await _referral(user_id, store, telegram, settings),
-            'sales_open': settings.sales_open, 'gb_price': getattr(store, 'custom_gb_price', TOMAN_PER_GB), 'notice': settings.notice, 'admin': settings.is_admin(user_id),
+            'club': await club.status(store, user_id), 'gift_on': growth['gift_on'],
+            'weekly': await weekly.wanted(store, user_id) if growth['weekly_on'] else None,
+            'owner': user_id == settings.admin_id,
+            'reseller': await reseller.percent_of(store, user_id),
+            'addons': [[gb, addons.price(store, gb)] for gb in addons.SIZES] if growth['addon_on'] else None,
+            'sales_open': settings.sales_open, 'gb_price': getattr(store, 'custom_gb_price', TOMAN_PER_GB), 'notice': settings.notice, 'status': settings.service_status, 'admin': settings.is_admin(user_id),
             'finance': await _finance(store, settings, user_id) if settings.is_admin(user_id) else None}
 
 
@@ -148,6 +166,11 @@ def _chat_action(payload):
 
 async def handle_miniapp(method, path, init_data, body, store, telegram, settings, bot_token):
     """(status, content type, text), or None when the path is not the Mini App's."""
+    if path == '/panel' or path.startswith('/panel/'):
+        # For the web panel the header argument carries its own session, not Telegram data.
+        return await handle_panel(method, path, init_data, body, store, telegram, await apply_overrides(settings, store))
+    if path == '/connect' and method == 'GET':
+        return 200, 'text/html; charset=utf-8', CONNECT_PAGE
     if path == '/app' and method == 'GET':
         return 200, 'text/html; charset=utf-8', PAGE
     if not path.startswith('/app/api/'):
@@ -156,20 +179,56 @@ async def handle_miniapp(method, path, init_data, body, store, telegram, setting
     if user_id is None:
         return 401, JSON, '{"error":"unauthorized"}'
     settings = await apply_overrides(settings, store)
+    await remember(store, json.loads(dict(parse_qsl(init_data))['user']))
     if not settings.is_admin(user_id) and await is_blocked(store, user_id):
         return 403, JSON, '{"error":"blocked"}'
-    if path in ('/app/api/buy', '/app/api/receipt') and method == 'POST':
+    if path in ('/app/api/buy', '/app/api/receipt', '/app/api/code') and method == 'POST':
         if len(body) > UPLOAD_BODY_LIMIT:
             return 400, JSON, '{"error":"too_large"}'
         try:
             payload = json.loads(body)
-            run = shop_api.create if path == '/app/api/buy' else shop_api.upload_receipt
-            result = await run(user_id, payload, store, telegram, settings)
+            if path == '/app/api/code':
+                result = await shop_api.quote(user_id, payload, store)
+            else:
+                run = shop_api.create if path == '/app/api/buy' else shop_api.upload_receipt
+                result = await run(user_id, payload, store, telegram, settings)
         except shop_api.ShopError as error:
             return 400, JSON, json.dumps({'error': str(error)})
         except (ValueError, KeyError, TypeError, AttributeError):
             return 400, JSON, '{"error":"bad_request"}'
         return 200, JSON, json.dumps(result, ensure_ascii=False)
+    if path == '/app/api/gift' and method == 'POST':
+        try:
+            order_id = str(json.loads(body)['id'])
+        except (ValueError, KeyError, TypeError):
+            return 400, JSON, '{"error":"bad_request"}'
+        link, reason = await gifts.create_link(store, telegram, settings, user_id, order_id)
+        return ((200, JSON, json.dumps({'link': link})) if link
+                else (400, JSON, json.dumps({'error': 'gift', 'reason': reason}, ensure_ascii=False)))
+    if path == '/app/api/addon' and method == 'POST':
+        try:
+            data = json.loads(body)
+            order_id, gb, key = str(data['id']), int(data['gb']), str(data['key'])[:40]
+        except (ValueError, KeyError, TypeError):
+            return 400, JSON, '{"error":"bad_request"}'
+        ok, text = await addons.buy(store, telegram, settings, user_id, order_id, gb, key)
+        return 200 if ok else 400, JSON, json.dumps({'ok': ok, 'error': None if ok else 'addon', 'reason': text}, ensure_ascii=False)
+    if path == '/app/api/rate' and method == 'POST':
+        try:
+            stars = int(json.loads(body)['stars'])
+        except (ValueError, KeyError, TypeError):
+            return 400, JSON, '{"error":"bad_request"}'
+        await store.insert_user(user_id)
+        ok = await ratings.save(store, telegram, settings, user_id, stars)
+        return (200, JSON, '{"ok":true}') if ok else (400, JSON, '{"error":"bad_request"}')
+    if path == '/app/api/weekly' and method == 'POST':
+        try:
+            on = json.loads(body)['on'] is True
+        except (ValueError, KeyError, TypeError):
+            return 400, JSON, '{"error":"bad_request"}'
+        await store.insert_user(user_id)
+        await weekly.set_wanted(store, user_id, on)
+        return 200, JSON, '{"ok":true}'
     if path == '/app/api/autorenew' and method == 'POST':
         try:
             payload = json.loads(body)

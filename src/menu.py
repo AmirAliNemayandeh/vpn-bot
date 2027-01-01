@@ -1,5 +1,6 @@
 """Persian Telegram inline menu and plan presentation."""
 
+from urllib.parse import quote
 from datetime import datetime, timedelta
 from html import escape
 from access import is_admin
@@ -48,10 +49,9 @@ def button(text: str, data: str, style: str | None = None) -> dict:
 
 MAIN_MENU = {
     "inline_keyboard": [
-        [button("⚡ خرید اشتراک", "menu:plans", "primary")],
-        [button("💎 سرویس‌های من", "menu:mine"), button("👛 کیف پول", "menu:wallet")],
-        [button("🎁 دعوت دوستان (دریافت جایزه)", "menu:referral")],
-        [button("🎧 پشتیبانی", "menu:support"), button("📖 راهنما", "menu:help")],
+        [button("🛒 خرید سرویس", "menu:plans", "primary")],
+        [button("📦 سرویس‌هایم", "menu:mine"), button("👤 حساب من", "me:show")],
+        [button("📖 راهنما", "menu:help"), button("🎧 پشتیبانی", "menu:support")],
     ]
 }
 
@@ -65,6 +65,7 @@ PLAN_CATEGORIES = {
 BUY_MENU = {"inline_keyboard": [
     [button("📦 حجمی", "menu:volume"), button("♾️ نامحدود", "menu:unlimited")],
     [button("🛠 ساخت پلن دلخواه", "menu:custom")],
+    [button("🎟 کد تخفیف دارم", "dc:ask")],
     [button("↩️ منوی اصلی", "menu:home")],
 ]}
 
@@ -200,7 +201,15 @@ def delivery_text(order: dict, link: str) -> str:
     )
 
 
-def delivery_actions(order: dict, link: str) -> dict:
+def connect_url(miniapp_url, link: str):
+    """The one-tap page for this subscription link, or None."""
+    if not miniapp_url or not miniapp_url.endswith('/app') or not link.startswith(('https://', 'http://')):
+        return None
+    url = miniapp_url[:-4] + '/connect#' + quote(link, safe='')
+    return url if len(url) <= 2000 else None
+
+
+def delivery_actions(order: dict, link: str, connect: str | None = None) -> dict:
     rows = []
     if len(link) <= 256:  # Telegram's limit for a copy button.
         rows.append([dict(copy_button("📋 کپی لینک", link), style="success")])
@@ -208,6 +217,8 @@ def delivery_actions(order: dict, link: str) -> dict:
     if link.startswith("https://"):
         last.append({"text": "🌐 صفحهٔ سرویس", "url": link})
     rows.append(last)
+    if connect:
+        rows.insert(0, [{"text": "⚡ اتصال با یک لمس", "url": connect}])
     return {"inline_keyboard": rows}
 
 
@@ -230,7 +241,7 @@ def order_summary(order: dict) -> str:
     elif order["status"] == "delivery_started":
         status = "نیازمند بررسی ارسال؛ تحویل آغاز شده"
     if order.get("cancelled_at"):
-        status = "لغو شده پیش از رسید"
+        status = "لغو شده توسط فروشگاه" if order["status"] == "rejected" else "لغو شده پیش از رسید"
     return (
         f"🧾 <b>سفارش {escape(order_label(order))}</b>\n"
         f"وضعیت: <b>{status}</b>\n"
@@ -241,27 +252,6 @@ def order_summary(order: dict) -> str:
         f"شناسه: <code>{order_ref(order)}</code>"
         "</blockquote>"
     )
-
-
-HELP_TEXT = (
-    "📖 <b>راهنمای خرید و اتصال</b>\n\n"
-    "🛒 <b>خرید</b>\n"
-    "<blockquote>۱. پلن را انتخاب کنید و یک نام بفرستید.\n"
-    "۲. مبلغ را به کارت واریز کنید.\n"
-    "۳. عکس رسید را همین‌جا بفرستید.\n"
-    "۴. بعد از تأیید مدیر، لینک اتصال می‌رسد.</blockquote>\n\n"
-    "🔌 <b>اتصال</b>\n"
-    "<blockquote>۱. برنامه را نصب کنید:\n"
-    "اندروید: v2rayNG یا Hiddify\n"
-    "آیفون: Streisand یا V2Box\n"
-    "ویندوز: v2rayN یا Hiddify\n"
-    "۲. لینک را کپی کنید و در برنامه «افزودن اشتراک» را بزنید.\n"
-    "۳. یک سرور انتخاب کنید و وصل شوید.</blockquote>\n\n"
-    "💡 <b>خوب است بدانید</b>\n"
-    "• زمان سرویس از اولین اتصال حساب می‌شود.\n"
-    "• تمدید و دریافت دوبارهٔ لینک در «سرویس‌های من» است.\n"
-    "• لغو سفارش فقط پیش از فرستادن رسید ممکن است."
-)
 
 
 def page_buttons(prefix: str, page: int, more: bool) -> list:
@@ -297,7 +287,9 @@ def buyer_order_actions(order: dict) -> dict:
     if order['status']=='delivered':
         rows.insert(0,[button('🔗 لینک اتصال',f"cfg:{order['id']}"),
                        button('🔄 تمدید',f"renew:ask:{order['id']}",'success')])
-        rows.insert(1,[button('🔁 تمدید خودکار',f"auto:show:{order['id']}")])
+        rows.insert(1,[button('➕ حجم اضافه',f"add:{order['id']}")])
+        rows.insert(1,[button('🔁 تمدید خودکار',f"auto:show:{order['id']}"),
+                       button('🎁 هدیه به دوست',f"gift:ask:{order['id']}")])
     if order['status'] in ('awaiting_receipt', 'pending_review') and not order.get('cancelled_at'):
         rows.insert(0,[button('ارسال رسید',f"receipt:for:{order['id']}",'success')])
     if order['status'] == 'awaiting_receipt' and not order.get('cancelled_at') and not order.get('receipt_file_id'):

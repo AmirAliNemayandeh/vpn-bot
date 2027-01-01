@@ -31,7 +31,7 @@ def duration_menu(token, volume_gb, per_gb=TOMAN_PER_GB):
     ]}
 
 
-async def custom_plan_callback(callback, store, telegram, *, allow_checkout=True):
+async def custom_plan_callback(callback, store, telegram, settings=None, *, allow_checkout=True):
     data = callback.data
     if data != "menu:custom" and not data.startswith("custom:"):
         return False
@@ -92,7 +92,7 @@ async def custom_plan_callback(callback, store, telegram, *, allow_checkout=True
         plan_id = CUSTOM_PLAN_ID_START + (volume - 1) * CUSTOM_PLAN_ID_STRIDE + months
         await store.ensure_custom_plan(plan_id, f"دلخواه · {fa(volume)} گیگابایت · {fa(months)} ماه",
                                        price, months * 30, volume)
-        await start_purchase(callback, store, telegram, plan_id, action, token,
+        await start_purchase(callback, store, telegram, settings, plan_id, action, token,
                              back=f"custom:quote:{token}:{months}")
     return True
 

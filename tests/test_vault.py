@@ -20,7 +20,7 @@ async def test_aes_gcm_round_trip_and_binding_to_inventory_row():
     with pytest.raises(RuntimeError, match="Inventory authentication failed"):
         await vault.open({**row, "plan_id": 50})
     with pytest.raises(RuntimeError, match="Inventory authentication failed"):
-        await vault.open({**row, "ciphertext_b64": row["ciphertext_b64"][:-1] + "A"})
+        await vault.open({**row, "ciphertext_b64": ("B" if row["ciphertext_b64"][0] == "A" else "A") + row["ciphertext_b64"][1:]})
 
 
 def test_link_validation_rejects_empty_duplicate_or_invalid_input():

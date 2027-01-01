@@ -1,15 +1,15 @@
 """The delivery message: a QR picture, the service details, the link and a thank-you."""
 import qr
-from menu import delivery_actions, delivery_text
+from menu import connect_url, delivery_actions, delivery_text
 
 CAPTION_LIMIT = 1024  # Telegram's limit for a photo caption.
 THANKS = '\n\n💙 <b>ممنون از خریدتان</b>'
 
 
-async def send_delivery(telegram, chat_id, order, link):
+async def send_delivery(telegram, chat_id, order, link, miniapp_url=None):
     """Falls back to plain text, so a picture problem never blocks a delivery."""
     text = delivery_text(order, link) + THANKS
-    markup = delivery_actions(order, link)
+    markup = delivery_actions(order, link, connect_url(miniapp_url, link))
     send_photo = getattr(telegram, 'send_photo_bytes', None)
     try:
         picture = qr.png(link) if send_photo else None

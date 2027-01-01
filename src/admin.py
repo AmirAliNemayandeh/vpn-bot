@@ -36,7 +36,7 @@ async def admin_tickets_page(user_id, page, store, telegram):
     await telegram.send_message(user_id, text, {'inline_keyboard': rows})
 
 
-async def admin_home(user_id, store, telegram, typed=False):
+async def admin_home(user_id, store, telegram, typed=False, owner=False):
     if typed:  # Reached by text, perhaps from an old bottom keyboard.
         await telegram.send_message(user_id, '🔐 مدیریت', REMOVE_KEYBOARD)
     counts = await store.admin_counts()
@@ -51,7 +51,10 @@ async def admin_home(user_id, store, telegram, typed=False):
             [queue('⏳ منتظر تحویل', 'waiting', 'adm:list:waiting:0', 'danger'),
              queue('⚠️ ارسال نامعلوم', 'issues', 'adm:list:issues:0', 'danger')],
             [button('📦 موجودی', 'stock:home'), button('📖 راهنمای مدیر', 'adm:guide')],
+            [button('🤝 نمایندگان', 'rs:all')],
             [button('↩️ منوی اصلی', 'menu:home')]]
+    if owner:
+        rows.insert(-1, [button('🖥 پنل وب (فقط شما)', 'web:link')])
     text = '🔐 <b>مدیریت</b>\n\nبخش‌های رنگی کار منتظر بررسی دارند.'
     if counts['support_issues']:
         text += f"\n⚠️ پیام پشتیبانی نیازمند بررسی: {counts['support_issues']}"
@@ -110,7 +113,7 @@ async def admin_callback(callback, store, telegram, settings):
             return True
         await leave_input_mode(user_id, store, telegram)
     if callback.data=='adm:home':
-        await admin_home(user_id,store,telegram)
+        await admin_home(user_id,store,telegram,owner=user_id==settings.admin_id)
     elif callback.data=='adm:guide':
         await telegram.send_message(user_id,
             '📖 <b>راهنمای مدیریت</b>\n\n'
@@ -169,7 +172,7 @@ async def admin_command(message,store,telegram,settings):
         return True
     await leave_input_mode(user_id, store, telegram)
     if len(parts)==1:
-        await admin_home(user_id,store,telegram)
+        await admin_home(user_id,store,telegram,owner=user_id==settings.admin_id)
     elif len(parts)==3 and parts[1]=='order':
         await admin_order(user_id,parts[2],0,store,telegram)
     elif len(parts)==3 and parts[1]=='ticket':

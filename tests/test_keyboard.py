@@ -20,7 +20,7 @@ async def test_start_and_home_restore_role_keyboard_and_keep_inline(user_id):
     await process_update(message('/start', user_id=user_id), store, tg, settings)
     assert tg.messages[-2][2] == REMOVE_KEYBOARD
     keyboard = tg.messages[-1][2]
-    assert {'⚡ خرید اشتراک','💎 سرویس‌های من','📖 راهنما','🎧 پشتیبانی'} <= labels(keyboard)
+    assert {'🛒 خرید سرویس','📦 سرویس‌هایم','👤 حساب من','📖 راهنما','🎧 پشتیبانی'} <= labels(keyboard)
     assert all(item.get('style') in (None,'primary','success','danger') for row in keyboard['inline_keyboard'] for item in row)
     assert ('🔐 مدیریت' in labels(keyboard)) == (user_id==999)
     if user_id == 999:
@@ -30,7 +30,7 @@ async def test_start_and_home_restore_role_keyboard_and_keep_inline(user_id):
     if user_id==42:
         assert tg.messages[-1][2]==MAIN_MENU
     await process_update(callback('menu:home', user_id=user_id, query_id='return-home'), store, tg, settings)
-    assert tg.messages[-1][2]==keyboard and 'منوی اصلی' in tg.messages[-1][1]
+    assert tg.messages[-1][2]==keyboard and 'AF VPN' in tg.messages[-1][1]
     assert not any('keyboard' in (markup or {}) for _,_,markup in tg.messages)
 
 
@@ -39,7 +39,7 @@ async def test_start_and_home_restore_role_keyboard_and_keep_inline(user_id):
     ('⚡ خرید اشتراک','فروشگاه اشتراک'),('/buy','فروشگاه اشتراک'),
     ('💎 اشتراک‌های من','سرویس‌های من'),('/orders','سرویس‌های من'),
     ('✧ راهنما','راهنمای خرید'),('/help','راهنمای خرید'),
-    ('✦ پشتیبانی','پشتیبانی'),('🏠 منوی اصلی','از کجا شروع کنیم'),
+    ('✦ پشتیبانی','پشتیبانی'),('🏠 منوی اصلی','AF VPN'),
     ('/myid','شناسهٔ تلگرام'),
 ])
 async def test_buyer_shortcuts_open_real_readonly_flows(text,title):

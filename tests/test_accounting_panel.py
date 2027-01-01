@@ -136,6 +136,9 @@ async def test_config_takes_the_buyers_name_without_exposing_another_user():
     server.users["ali_home"] = {"username": "ali_home", "note": "", "subscription_url": "/sub/other"}
     store.auto_provision = True
     await press(store, tg, settings, "order:create:10", "c", user=42)
+    order = await store.latest_order(42)
+    assert order["display_name"].startswith("af-")  # Nothing is asked before paying.
+    await press(store, tg, settings, "nm:" + order["id"], "rename", user=42)
     await send(store, tg, settings, "علی", 30, user=42)
     assert "حروف انگلیسی" in tg.messages[-1][1]
     await send(store, tg, settings, "ali home", 31, user=42)

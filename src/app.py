@@ -14,7 +14,9 @@ from menu_setup import configure_from_grant
 from maintenance import run_maintenance
 from growth import run_growth
 from miniapp import handle_miniapp
+from connect_page import HEADERS as CONNECT_HEADERS
 from miniapp_page import HEADERS
+from web_page import HEADERS as PANEL_HEADERS
 
 
 class Telegram(TelegramAPI):
@@ -31,16 +33,17 @@ async def handle_scheduled(env):
 
 async def handle_request(request, env):
     path = urlparse(request.url).path
-    if path == '/app' or path.startswith('/app/api/'):
+    panel = path == '/panel' or path.startswith('/panel/')
+    if panel or path in ('/app', '/connect') or path.startswith('/app/api/'):
         try:
             token = str(env.TELEGRAM_BOT_TOKEN)
             body = await request.text() if request.method == 'POST' else ''
             status, kind, text = await handle_miniapp(
-                request.method, path, request.headers.get('X-Init-Data'), body,
+                request.method, path, request.headers.get('X-Panel-Session' if panel else 'X-Init-Data'), body,
                 Store(env.DB), Telegram(token), settings_from_env(env, fetcher=fetch), token)
         except Exception:
             return Response.json({'error': 'unavailable'}, status=503)
-        return Response(text, status=status, headers={'Content-Type': kind, **HEADERS})
+        return Response(text, status=status, headers={'Content-Type': kind, **(CONNECT_HEADERS if path == '/connect' else PANEL_HEADERS if panel else HEADERS)})
     if path == '/admin/menu-config':
         if request.method != 'POST':
             return Response('Method Not Allowed', status=405)
@@ -78,7 +81,7 @@ async def handle_request(request, env):
                           "purchase_submissions", "receipt_inputs", "receipt_uploads", "stock_uploads",
                           "wallet_accounts", "wallet_transactions", "wallet_topups", "wallet_amount_inputs",
                           "accounting_entries", "accounting_inputs", "panel_clients",
-                          "chat_screens", "usage_alerts", "renewal_targets", "trial_accounts", "app_settings", "admin_log", "receipt_photos", "job_runs", "reminders_sent", "broadcasts", "broadcast_queue", "wallet_gifts", "blocked_users", "discount_codes", "user_discounts", "order_discounts", "trial_phones", "auto_renew", "discount_codes", "user_discounts", "order_discounts", "trial_phones", "auto_renew",
+                          "chat_screens", "usage_alerts", "renewal_targets", "trial_accounts", "app_settings", "admin_log", "receipt_photos", "job_runs", "reminders_sent", "broadcasts", "broadcast_queue", "wallet_gifts", "blocked_users", "discount_codes", "user_discounts", "order_discounts", "trial_phones", "auto_renew", "discount_tries", "code_owners", "gifts", "weekly_reports", "user_names", "volume_addons", "resellers", "panel_tokens", "revocations", "ratings",
                           "wallet_receipt_inputs", "renewals", "renewal_receipt_inputs", "payment_receipt_history"):
                 await env.DB.prepare(f"SELECT 1 FROM {table} LIMIT 1").run()
         except Exception:

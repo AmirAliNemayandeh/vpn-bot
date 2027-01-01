@@ -3,6 +3,7 @@ import secrets
 from html import escape
 from uuid import uuid4
 from buyer import valid_order, valid_page
+import intents
 from menu import BACK_MENU, button, fa, fa_time, page_buttons
 from admin_notify import notify_admins
 from ui_state import leave_input_mode
@@ -267,6 +268,9 @@ async def unmatched_text(message, store, telegram, settings):
     if ticket:
         await store.set_interaction(user_id, 'support_followup', ticket['id'])
         return await support_message(message, store, telegram, settings)
+    trial = settings.trial_enabled and not await store.has_trial(user_id)
+    if await intents.answer(user_id, text, telegram, trial):
+        return True
     await telegram.send_message(user_id, 'این پیام برای کاری لازم نبود. اگر سؤال یا مشکلی دارید، پشتیبانی را بزنید.',
         {'inline_keyboard': [[button('🎧 پشتیبانی', 'menu:support', 'primary'), button('🏠 منوی اصلی', 'menu:home')]]})
     return True

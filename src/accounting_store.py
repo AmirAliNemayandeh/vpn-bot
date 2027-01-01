@@ -14,6 +14,7 @@ class AccountingStore:
             " WHERE status IN ('payment_verified','completed') AND NOT EXISTS (SELECT 1 FROM wallet_transactions w "
             " WHERE w.kind='purchase' AND w.source_id='renew:'||renewals.id)) AS renewal_income,"
             "(SELECT COALESCE(SUM(amount_toman),0) FROM wallet_topups WHERE status='approved') AS topup_income,"
+            "(SELECT COALESCE(SUM(kept_toman),0) FROM revocations WHERE restored_at IS NULL) AS revoked_income,"
             "(SELECT COALESCE(SUM(balance_toman),0) FROM wallet_accounts) AS wallet_unspent,"
             "(SELECT COALESCE(SUM(used_bytes),0) FROM panel_clients)"
             " + (SELECT COALESCE(SUM(used_bytes),0) FROM trial_accounts) AS used_bytes,"
@@ -25,7 +26,7 @@ class AccountingStore:
             " WHERE kind='settlement' AND voided_at IS NULL) AS settled"
         ).first()
         report = dict(row)
-        report['income'] = report['order_income'] + report['renewal_income'] + report['topup_income']
+        report['income'] = report['order_income'] + report['revoked_income'] + report['renewal_income'] + report['topup_income']
         report['traffic_cost'] = report['used_bytes'] * cost_per_gb // GIB
         report['profit'] = report['income'] - report['traffic_cost'] - report['expenses']
         report['partner_share'] = report['profit'] // 2

@@ -3,6 +3,7 @@ from html import escape
 
 from admin_notify import notify_admins
 from auto_renew import extend_service
+import discounts
 from maintenance import days_left
 from menu import button, toman
 from order_names import order_label, order_ref
@@ -64,23 +65,24 @@ async def _due(order, store, settings):
     return str(user.expire) if user.status == 'active' and left is not None and left <= 1 else None
 
 
-async def _renew(order, marker, store, telegram, settings):
+async def _renew(order, marker, store, telegram, settings, automatic=True):
     user_id = order['buyer_id']
     if await store.open_renewal(order['id']):
         return False
     plan = await store.get_plan(order['plan_id'])
     if not plan:
         return False
-    if await store.wallet_balance(user_id) < plan['price_toman']:
+    price = await discounts.payable(store, user_id, plan['price_toman'], True)
+    if await store.wallet_balance(user_id) < price:
         told = await store.db.prepare('INSERT OR IGNORE INTO reminders_sent(user_id,kind,ref) VALUES(?,?,?)'
                                       ).bind(user_id, 'auto_low', f'{order["id"]}:{marker}').run()
         if told.meta.changes:
             await telegram.send_message(user_id,
                 f'👛 <b>موجودی برای تمدید خودکار کافی نیست</b>\n\nسرویس {escape(order_label(order))} رو به پایان است. '
-                f'مبلغ تمدید: <b>{toman(plan["price_toman"])}</b>',
+                f'مبلغ تمدید: <b>{toman(price)}</b>',
                 {'inline_keyboard': [[button('افزایش موجودی', 'menu:wallet', 'success')]]})
         return False
-    renewal, created = await store.create_renewal(order['id'], user_id, f'auto:{order["id"]}:{marker}')
+    renewal, created = await store.create_renewal(order['id'], user_id, f'auto:{order["id"]}:{marker}', True)
     if not renewal or not created:
         return False
     # The debit and the paid state are written together, and only if the balance still covers it.
@@ -103,7 +105,7 @@ async def _renew(order, marker, store, telegram, settings):
         await store.prompt_renewal_completion(renewal['id'])
         await store.complete_renewal(renewal['id'], settings.admin_id)
         await telegram.send_message(user_id,
-            f'🎉 <b>سرویس {escape(order_label(order))} خودکار تمدید شد</b>\n'
+            f'🎉 <b>سرویس {escape(order_label(order))} {"خودکار " if automatic else ""}تمدید شد</b>\n'
             f'{toman(renewal["amount_toman"])} از کیف پول کم شد.',
             {'inline_keyboard': [[button('📊 وضعیت مصرف', f'ord:{order["id"]}')]]})
     else:

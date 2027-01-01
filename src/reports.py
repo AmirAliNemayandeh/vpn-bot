@@ -10,7 +10,7 @@ BACKUP_ROWS = 5000
 # Sales records only; half-typed input states are not worth restoring.
 BACKUP_TABLES = ('users', 'plans', 'orders', 'renewals', 'wallet_accounts', 'wallet_transactions', 'wallet_topups',
                  'wallet_gifts', 'accounting_entries', 'panel_clients', 'trial_accounts', 'inventory_items',
-                 'support_tickets', 'support_messages', 'app_settings', 'admin_log', 'blocked_users')
+                 'volume_addons', 'resellers', 'revocations', 'ratings', 'support_tickets', 'support_messages', 'app_settings', 'admin_log', 'blocked_users')
 
 
 async def claim(store, job, day):

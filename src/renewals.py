@@ -4,6 +4,8 @@ from html import escape
 from admin_notify import notify_admins
 from auto_renew import extend_service
 from buyer import valid_order,valid_page
+import discounts
+import reseller
 from menu import BACK_MENU,button,copy_button,fa,page_buttons,plan_volume,toman
 from order_names import order_label,order_ref
 from ui_state import leave_input_mode
@@ -103,10 +105,13 @@ async def renewal_callback(callback,store,telegram,settings):
             await telegram.send_message(user_id,
                 f'🔄 <b>تمدید {escape(order_label(order))}</b> · <code>{order_ref(order)}</code>\n\n'
                 f'<blockquote>📦 حجم: <b>{volume}</b>\n⏳ مدت: <b>{fa(plan["duration_days"])} روز</b>\n'
-                f'💰 قیمت: <b>{toman(plan["price_toman"])}</b></blockquote>\n\n'
+                f'💰 قیمت: <b>{toman(plan["price_toman"])}</b></blockquote>'
+                +await discounts.price_line(store,user_id,plan['price_toman'])+'\n\n'
                 +('بعد از تأیید پرداخت، حجم و زمان خودکار به همین سرویس اضافه می‌شود؛ لینک شما عوض نمی‌شود.' if settings.panel is not None else
                   'بعد از تأیید پرداخت، مدیر حجم و زمان را به همین سرویس اضافه می‌کند.'),
-                {'inline_keyboard':[[button('✅ ادامه و پرداخت',f'renew:create:{order["id"]}','success')],
+                {'inline_keyboard':[*([[button('👛 تمدید از کیف پول (قیمت نماینده)',f'rs:renew:{order["id"]}','success')]]
+                                        if settings.panel is not None and await reseller.percent_of(store,user_id) else []),
+                                    [button('✅ ادامه و پرداخت',f'renew:create:{order["id"]}','success')],
                                     [button('↩️ سرویس',f'ord:{order["id"]}')]]})
             return True
         renewal,created=await store.create_renewal(order['id'],user_id,callback.query_id)

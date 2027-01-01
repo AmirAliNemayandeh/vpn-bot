@@ -2,6 +2,7 @@
 import base64
 import binascii
 import hashlib
+import re
 from uuid import uuid4
 
 import discounts
@@ -55,6 +56,27 @@ async def _custom_plan(user_id, data, store):
     return plan_id, token
 
 
+async def quote(user_id, data, store):
+    """What a code would take off the chosen plan; nothing is ordered."""
+    if 'volume' in data:
+        volume, months = data.get('volume'), data.get('months')
+        if type(volume) is not int or not 1 <= volume <= 1000 or months not in MONTHS:
+            raise ShopError('bad_plan')
+        price = custom_price(volume, months, getattr(store, 'custom_gb_price', TOMAN_PER_GB))
+    else:
+        plan_id = data.get('plan_id')
+        plan = await store.get_plan(plan_id) if type(plan_id) is int else None
+        if plan is None:
+            raise ShopError('bad_plan')
+        price = plan['price_toman']
+    await store.insert_user(user_id)
+    rule, reason = await discounts.attempt(store, user_id, data.get('code'), price)
+    if rule is None:
+        return {'ok': False, 'reason': re.sub('<[^>]+>', '', reason)}
+    best = await discounts.best(store, user_id, price) or rule
+    return {'ok': True, 'price': price, 'off': discounts.amount_off(best, price)}
+
+
 async def create(user_id, data, store, telegram, settings):
     if not settings.sales_open:
         raise ShopError('closed')
@@ -73,7 +95,7 @@ async def create(user_id, data, store, telegram, settings):
                                     'AND cancelled_at IS NULL').bind(user_id).first()
     if unpaid['n'] >= UNPAID_LIMIT:
         raise ShopError('too_many')
-    if str(data.get('code') or '').strip() and await discounts.remember(store, user_id, data['code']) is None:
+    if str(data.get('code') or '').strip() and (await discounts.attempt(store, user_id, data['code']))[0] is None:
         raise ShopError('bad_code')
     await leave_input_mode(user_id, store, telegram)
     token = None

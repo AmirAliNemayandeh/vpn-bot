@@ -29,7 +29,7 @@ async def test_catalog_menu_and_unlimited_order(bot):
     store, telegram, settings, send = bot
     await send(message("/buy", message_id=50))
     assert list(buttons(telegram.messages[-1][2])) == [
-        "menu:volume", "menu:unlimited", "menu:custom", "menu:home"
+        "menu:volume", "menu:unlimited", "menu:custom", "dc:ask", "menu:home"
     ]
 
     for category, expected in {

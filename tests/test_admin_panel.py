@@ -55,10 +55,10 @@ async def test_settings_and_prices_take_effect_in_the_bot():
     assert (await admin(op="plan", plan=dict(plan, id=None, name="تازه")))[0] == 200
     await admin(op="set", key="sales_open", value=False)
     await process_update(callback("order:create:10", user_id=42, query_id="closed"), store, tg, settings)
-    assert await store.get_purchase_input(42) is None
+    assert await store.latest_order(42) is None
     await admin(op="set", key="sales_open", value=True)
     await process_update(callback("order:create:10", user_id=42, query_id="open"), store, tg, settings)
-    assert await store.get_purchase_input(42) is not None
+    assert (await store.latest_order(42))["status"] == "awaiting_receipt"
 
 
 @pytest.mark.asyncio

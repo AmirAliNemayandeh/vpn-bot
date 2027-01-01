@@ -1,8 +1,9 @@
 """One free trial per Telegram account."""
+from alerts import report
 from hashlib import sha256
 from html import escape
 
-from menu import BACK_MENU, REMOVE_KEYBOARD, button, copy_button, fa
+from menu import BACK_MENU, REMOVE_KEYBOARD, button, connect_url, copy_button, fa
 
 MIB = 1024 ** 2
 
@@ -72,11 +73,15 @@ async def _give(user_id, store, telegram, settings):
         user = await settings.panel.create_user(username, 0, 1, False, f'trial:{user_id}', settings.trial_mb * MIB)
     except Exception as error:
         print('trial failed:', type(error).__name__, error)
+        await report(store, telegram, settings, 'trial', 'ساخت اکانت تست روی پنل ناموفق بود.')
         await store.release_trial(user_id)
         await telegram.send_message(user_id, 'ساخت اکانت تست الان ممکن نشد؛ کمی بعد دوباره امتحان کنید.', BACK_MENU)
         return
     link = user.subscription_url
     rows = [[dict(copy_button('📋 کپی لینک', link), style='success')]] if len(link) <= 256 else []
+    connect = connect_url(settings.miniapp_url, link)
+    if connect:
+        rows.insert(0, [{'text': '⚡ اتصال با یک لمس', 'url': connect}])
     rows.append([button('📖 راهنمای اتصال', 'menu:help'), button('⚡ خرید اشتراک', 'menu:plans')])
     await telegram.send_message(user_id,
         '🎉 <b>اکانت تست شما آماده است</b>\n\n'

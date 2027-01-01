@@ -1,4 +1,8 @@
 """The Mini App's single page. All dynamic text is set with textContent."""
+import json
+
+from guides import APPS, FIXES, PLATFORMS
+
 
 # Telegram Web shows Mini Apps in a frame, so framing is limited rather than forbidden.
 HEADERS = {
@@ -77,7 +81,7 @@ header{display:flex;align-items:center;gap:10px;margin-bottom:18px;min-height:46
 .tile .muted{color:#d3defd}
 .tile.off{background-color:#46527a}
 .service{border-radius:18px;background:var(--card);overflow:hidden}
-.service .tile{border-radius:0}.service .auto{padding:8px 16px;border-top:1px solid var(--line)}.service .actions{margin:0;padding:12px}
+.service .tile{border-radius:0}.service .actions.more{padding-top:0}.service .auto{padding:8px 16px;border-top:1px solid var(--line)}.service .actions{margin:0;padding:12px}
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;border-radius:8px;padding:2px 9px;background:var(--sunk);white-space:nowrap;line-height:1.9}
 .pill::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--dot,var(--muted))}
 .tile .pill{background:#0b1b57a6;color:#fff}
@@ -181,10 +185,22 @@ details[open] summary .ic{transform:rotate(-90deg)}
 .toast{position:fixed;z-index:9;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100% - 32px);background:var(--text);color:var(--bg);border-radius:12px;padding:10px 18px;font-weight:700;font-size:14px;text-align:center;animation:fade .15s}
 
 /* management */
-.subnav{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;background:var(--sunk);border-radius:14px;padding:3px;margin-bottom:16px}
-.subnav button{min-height:44px;border:0;border-radius:11px;background:transparent;color:var(--muted);font-weight:700;font-size:13.5px;cursor:pointer}
-.subnav button.on{background:var(--card);color:var(--text)}:root:not(.light) .subnav button.on{background:var(--line)}
-.subnav .dot{margin-inline-start:6px}
+.subnav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:18px}
+.subnav button{position:relative;display:flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 4px;border:0;border-radius:13px;background:var(--card);color:var(--muted);font-weight:700;font-size:13px;white-space:nowrap;cursor:pointer}
+.subnav .ic{width:18px;height:18px}.subnav button.on{background:var(--lapis);color:#fff}
+.subnav .dot{position:absolute;top:-4px;inset-inline-end:-2px}
+.quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.quick .b{flex-direction:column;gap:4px;min-height:72px;background:var(--card);font-size:12.5px}.quick .b .ic{width:24px;height:24px;color:var(--lapis)}
+:root:not(.light) .quick .b .ic{color:var(--turq)}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.kpi>div{background:#0b1b5780;border-radius:12px;padding:10px 12px}
+.kpi b{display:block;font-size:19px;font-weight:900}.hero b.big{display:block;font-size:32px;font-weight:900;line-height:1.5}
+.levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin-top:12px}.levels>div{background:var(--sunk);border-radius:12px;padding:8px 10px;border:2px solid transparent}
+.levels>div.on{border-color:var(--saffron)}.levels b{display:block;font-size:13px}.levels span{font-size:11.5px}
+.guide .apps{display:grid;grid-template-columns:1fr 1fr;gap:8px}.guide .apps button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:60px;justify-content:center;border:2px solid transparent;border-radius:14px;background:var(--sunk);color:inherit;font:inherit}
+.guide .apps button.on{border-color:var(--saffron)}.guide .apps span{font-size:11.5px}.guide h2{margin:4px 0}.guide .card{min-height:190px}
+.progress{display:flex;gap:4px;margin-bottom:8px}.progress i{flex:1;height:6px;border-radius:6px;background:var(--sunk)}.progress i.on{background:var(--saffron)}
+.press{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;text-align:start;cursor:pointer;padding:0}
+.press>.ic{width:18px;height:18px;color:var(--muted)}
 .todo{display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:14px;background:var(--saffron);color:#2a1a00;padding:12px 16px;min-height:56px;font-weight:700;text-align:start;cursor:pointer;margin-bottom:8px}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border-radius:18px;overflow:hidden}
 .stats>div{background:var(--card);padding:12px 16px}.stats b{display:block;font-size:19px;font-weight:900;line-height:1.6}
@@ -195,11 +211,61 @@ details[open] summary .ic{transform:rotate(-90deg)}
 .bars i{width:100%;border-radius:4px;background:var(--line)}.bars .has i{background:var(--turq)}.bars .on i{background:var(--lapis)}
 .ends.ltr{direction:ltr}
 .off-plan .grow{opacity:.55}
-@media(min-width:600px){.subnav{grid-template-columns:repeat(8,1fr)}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(min-width:600px){.subnav{grid-template-columns:repeat(5,minmax(0,1fr))}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}
  .stack.two{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:350px){.wrap{padding-inline:12px}.purse{padding:0 9px;font-size:12px}.plan{padding:12px;gap:10px}.dock{padding-inline:12px}
  .reward .percent{font-size:46px}.figures b{font-size:29px}.actions{gap:6px}.service .b{padding-inline:8px}.plan .who{display:none}.pair b{font-size:18px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}
+/* ---------- the glow layer: depth, motion and touch feedback on every screen ---------- */
+:root{--bg:#070d24;--card:#111a3d;--sunk:#0c1430;--line:#24306a;--lapis:#4a72f0;--shade:0 10px 28px #02061a59}
+:root.light{--bg:#eef2fa;--card:#fff;--sunk:#e6ebf7;--line:#d5ddf0;--lapis:#2449bd;--shade:0 8px 22px #1b2a5e14}
+body::before{content:"";position:fixed;inset:0 0 auto;height:420px;z-index:-1;pointer-events:none;background:radial-gradient(60% 65% at 50% 0,color-mix(in srgb,var(--lapis) 34%,transparent),transparent 76%)}
+.card,.list,.pair,.stats,.service,.plan,.notice{border:1px solid var(--line);box-shadow:var(--shade)}
+.card,.list,.service,.pair,.stats{border-radius:22px}.tile{border-radius:22px}.service .tile{border-radius:0}
+.stats{box-shadow:var(--shade)}.plan{border-width:2px;border-radius:18px;transition:border-color .2s,transform .15s}
+.plan.on{border-color:var(--saffron);box-shadow:var(--shade)}.plan.on .radio{border-color:var(--saffron)}
+.plan:active,.quick .b:active,.shortcuts button:active,.subnav button:active{transform:scale(.96)}
+.b{border-radius:15px;position:relative;overflow:hidden}
+.b.main{background:linear-gradient(120deg,var(--lapis),#2a49c4);box-shadow:0 8px 20px color-mix(in srgb,var(--lapis) 38%,transparent)}
+.b.gold{box-shadow:0 8px 20px #f6b63a40}.sheet .b.icon,.actions .b.icon{box-shadow:none}
+.b.main::before,.b.gold::before{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 40%,#ffffff38 50%,transparent 60%);transform:translateX(120%);animation:sheen 4.5s ease-in-out infinite}
+@keyframes sheen{0%,70%{transform:translateX(120%)}100%{transform:translateX(-120%)}}
+.wrap{padding-bottom:calc(116px + env(safe-area-inset-bottom))}.wrap.docked{padding-bottom:calc(204px + env(safe-area-inset-bottom))}
+.bottom{inset-inline:10px;bottom:calc(8px + env(safe-area-inset-bottom));padding:0;max-width:700px;margin:0 auto;border:1px solid var(--line);border-radius:24px;overflow:hidden;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 14px 34px #02061a66}
+nav{position:relative}
+nav::before{content:"";position:absolute;top:6px;bottom:6px;right:calc(6px + var(--i,0) * (100% - 12px) / var(--n,4));width:calc((100% - 12px) / var(--n,4));border-radius:18px;background:color-mix(in srgb,var(--lapis) 22%,transparent);transition:right .35s cubic-bezier(.3,1.4,.5,1)}
+nav button.on .ic{background:none;color:var(--saffron);width:26px;transform:translateY(-1px) scale(1.12)}nav .ic{transition:transform .25s}
+.toast{bottom:calc(108px + env(safe-area-inset-bottom));border-radius:30px;animation:pop .3s cubic-bezier(.3,1.5,.5,1)}
+@keyframes pop{from{opacity:0;transform:translate(-50%,16px) scale(.9)}}
+.logo::before,.logo::after{background:linear-gradient(145deg,var(--lapis),var(--turq));border-radius:7px}
+.purse{border:1px solid var(--line);border-radius:30px;box-shadow:var(--shade)}
+h2{display:flex;align-items:center;gap:8px}h2::before{content:"";width:4px;height:16px;border-radius:4px;background:linear-gradient(var(--saffron),var(--turq))}h2:empty{display:none}.sheet h2::before,.guide h2::before{display:none}
+.back{backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.sheet{border:1px solid var(--line);animation:rise .35s cubic-bezier(.2,1.15,.4,1)}
+.sheet::before{content:"";display:block;width:42px;height:4px;border-radius:4px;background:var(--line);margin:-4px auto 10px}
+input,textarea,select{border-radius:15px;transition:border-color .2s,box-shadow .2s}
+input:focus,textarea:focus,select:focus{border-color:var(--lapis);box-shadow:0 0 0 3px color-mix(in srgb,var(--lapis) 28%,transparent);outline:0}
+.amount input:focus,input.range:focus{box-shadow:none}
+.seg{border:1px solid var(--line);border-radius:17px}.seg button{border-radius:13px;transition:background .2s,color .2s}.seg button.on{box-shadow:0 4px 12px #02061a40}
+.subnav button{border:1px solid var(--line);border-radius:16px}.subnav button.on{border-color:transparent;background:linear-gradient(145deg,var(--lapis),#2a49c4);box-shadow:0 8px 18px color-mix(in srgb,var(--lapis) 35%,transparent)}
+.quick .b{border:1px solid var(--line);border-radius:20px;box-shadow:var(--shade)}
+.meter i{transform-origin:bottom}.fresh .meter i.on{animation:grow .5s ease backwards}@keyframes grow{from{transform:scaleY(.2);opacity:0}}
+.meter i:nth-child(2){animation-delay:.03s}.meter i:nth-child(3){animation-delay:.06s}.meter i:nth-child(4){animation-delay:.09s}.meter i:nth-child(5){animation-delay:.12s}.meter i:nth-child(6){animation-delay:.15s}.meter i:nth-child(7){animation-delay:.18s}.meter i:nth-child(8){animation-delay:.21s}.meter i:nth-child(9){animation-delay:.24s}.meter i:nth-child(10){animation-delay:.27s}.meter i:nth-child(11){animation-delay:.3s}.meter i:nth-child(12){animation-delay:.33s}
+.bars i{transform-origin:bottom}.fresh .bars i{animation:grow .6s ease backwards}
+#view.fresh>*{animation:up .45s cubic-bezier(.2,.8,.3,1) backwards}
+#view.fresh>:nth-child(2){animation-delay:.06s}#view.fresh>:nth-child(3){animation-delay:.12s}#view.fresh>:nth-child(4){animation-delay:.18s}#view.fresh>:nth-child(5){animation-delay:.24s}#view.fresh>:nth-child(n+6){animation-delay:.3s}
+@keyframes up{from{opacity:0;transform:translateY(14px)}}
+.stars{display:flex;justify-content:center;gap:6px;direction:ltr}.stars button{width:52px;height:58px;border:1px solid var(--line);border-radius:16px;background:var(--sunk);font-size:28px;color:var(--saffron);cursor:pointer;transition:transform .15s}
+.stars button:hover{transform:translateY(-4px) scale(1.08)}
+.shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.shortcuts button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:var(--shade);font-size:12px;font-weight:700;cursor:pointer;transition:transform .15s}
+.shortcuts i{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;color:#fff;background:linear-gradient(145deg,var(--c1),var(--c2))}
+.ring{width:66px;height:66px;flex:none;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:900;background:radial-gradient(closest-side,#16286f 76%,transparent 78%),conic-gradient(var(--tone,#5fe3dd) var(--p),#ffffff26 0)}
+.figures .ring b{font-size:13px;line-height:1}
+.empty>.ic{width:66px;height:66px;padding:15px;border-radius:24px;color:#fff;background:linear-gradient(145deg,var(--lapis),var(--turq));animation:float 3.2s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+.skel{background:linear-gradient(100deg,var(--card) 30%,var(--line) 50%,var(--card) 70%) 0 0/250% 100%;animation:shimmer 1.3s linear infinite}
+@keyframes shimmer{to{background-position:-250% 0}}
 </style>
 </head>
 <body>
@@ -218,7 +284,7 @@ tg.ready(); tg.expand();
 function theme() {
   const light = tg.colorScheme ? tg.colorScheme === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
   document.documentElement.classList.toggle('light', light);
-  const bg = light ? '#edf1f8' : '#0b1330', bar = light ? '#ffffff' : '#141e44';
+  const bg = light ? '#eef2fa' : '#070d24', bar = light ? '#ffffff' : '#111a3d';
   try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); if (can('7.10')) tg.setBottomBarColor(bar); } catch (e) {}
 }
 theme(); tg.onEvent?.('themeChanged', theme);
@@ -236,6 +302,9 @@ const ICONS = {
   user: 'M12 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM5 20c.3-3.7 3-5.5 7-5.5s6.7 1.8 7 5.5',
   users: 'M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.3-3.7 2.7-5.5 6.5-5.5s6.2 1.8 6.5 5.5M15.5 4.7a3.5 3.5 0 0 1 0 6.6M18 15c2.2.7 3.4 2.3 3.5 5',
   endless: 'M7.5 8.5c-4.7 0-4.7 7 0 7 4 0 5-7 9-7 4.7 0 4.7 7 0 7-4 0-5-7-9-7z', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 7.8h.01',
+  home: 'M4 11 12 4l8 7M6 10v10h12V10', receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', tag: 'M3 12V4h8l10 10-8 8zM7.5 8.5h.01',
+  box: 'M12 3 4 7v10l8 4 8-4V7zM4 7l8 4 8-4M12 11v10', chart: 'M5 20V11M12 20V4M19 20v-6', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1',
+  star: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.2 6-5.5-3-5.5 3 1.2-6L3.2 9.4l6.1-.8z',
   send: 'M20 4 3 11l6.5 2.5L12 20zM9.5 13.5 20 4', check: 'M5 12.5l4.5 4.5L19 7', warn: 'M12 4 2.5 20h19zM12 10v4.5M12 17.3h.01'};
 const num = (v, d = 0) => Number(v || 0).toLocaleString('fa-IR', {maximumFractionDigits: d});
 const money = v => num(v) + ' تومان';
@@ -420,6 +489,18 @@ function payStep(order) {
 }
 function checkout(choice, title, price) {
   const [nameBox, name] = field('یک نام برای سرویس (انگلیسی)', ''), [codeBox, code] = field('کد تخفیف (اختیاری)', '');
+  const priceRow = add(el('div', 'row'), el('span', 'muted grow', 'قیمت'), toman(price)), result = el('p', 'muted');
+  const member = data.club?.level ? Math.floor(price * data.club.level.percent / 100) : 0;
+  const showPrice = off => { const cut = Math.max(off || 0, member);
+    priceRow.replaceChildren(el('span', 'muted grow', cut && cut === member ? `قیمت با سطح ${data.club.level.name}` : 'قیمت'), ...(cut ? [el('s', 'muted', num(price)), toman(price - cut)] : [toman(price)])); };
+  const apply = btn('اعمال کد', async () => {
+    if (!code.value.trim()) return code.focus();
+    try {
+      const r = await api('code', {...choice, code: code.value});
+      showPrice(r.ok ? r.off : 0); result.textContent = r.ok ? `کد اعمال شد؛ ${money(r.off)} کم شد.` : r.reason;
+    } catch (e) { toast(shopWhy(e), true); }
+  });
+  code.addEventListener('input', () => { showPrice(0); result.textContent = ''; });
   name.placeholder = 'ali_home'; name.dir = code.dir = 'ltr'; name.maxLength = 28; code.maxLength = 24;
   let method = 'card';
   const ways = el('div', 'seg'), paint = () => ways.replaceChildren(...[['card', 'کارت‌به‌کارت'], ['wallet', 'کیف پول']].map(([key, label]) =>
@@ -434,21 +515,50 @@ function checkout(choice, title, price) {
       else { go('services'); toast('خرید انجام شد؛ سرویس در چت بات هم فرستاده شد'); }
     } catch (e) { toast(shopWhy(e), true); }
   }, 'main');
-  const close = sheet(title, add(el('div', 'row'), el('span', 'muted grow', 'قیمت'), toman(price)), nameBox, codeBox,
-    el('div', 'field-name', 'روش پرداخت'), ways, el('p', 'muted', 'موجودی کیف پول: ' + money(data.wallet)), add(el('div', 'actions'), go_));
+  showPrice(0);
+  const close = sheet(title, priceRow, nameBox, codeBox, add(el('div', 'actions'), apply), result,
+    data.reseller ? el('p', 'muted', `🤝 تخفیف نماینده ${num(data.reseller)}٪ روی پرداخت از کیف پول`) : null, el('div', 'field-name', 'روش پرداخت'), ways, el('p', 'muted', 'موجودی کیف پول: ' + money(data.wallet)), add(el('div', 'actions'), go_));
 }
 
 /* ---------- services ---------- */
 function notices() {
   const line = (glyph, text) => add(el('div', 'notice'), icon(glyph), el('div', 'grow', text));
-  return [data.notice && line('info', data.notice), !data.sales_open && line('clock', 'فروش موقتاً بسته است. سرویس‌های فعلی شما کار می‌کنند.')];
+  const banner = {degraded: 'بعضی سرورها اختلال دارند. در حال رفع است؛ تیکت لازم نیست.', down: 'سرویس موقتاً قطع است. در حال رفع است؛ تیکت لازم نیست.'}[data.status];
+  return [banner && line('clock', banner), data.notice && line('info', data.notice), !data.sales_open && line('clock', 'فروش موقتاً بسته است. سرویس‌های فعلی شما کار می‌کنند.')];
 }
-const APPS = [['اندروید', 'v2rayNG یا Hiddify'], ['آیفون', 'Streisand یا V2Box'], ['ویندوز', 'v2rayN یا Hiddify']];
+const GUIDE = /*GUIDE*/;
+const openLink = url => tg.openLink ? tg.openLink(url) : window.open(url, '_blank', 'noopener');
 function connectHelp() {
-  sheet('راهنمای اتصال', add(el('ol', 'steps'), ...['یکی از برنامه‌های زیر را نصب کنید.', 'لینک سرویس را از همین صفحه کپی کنید.',
-      'در برنامه «افزودن اشتراک» یا علامت + را بزنید و لینک را وارد کنید.', 'یک سرور انتخاب کنید و وصل شوید.'].map(t => el('li', '', t))),
-    el('h2', '', 'برنامهٔ مناسب گوشی یا رایانه'),
-    ...APPS.map(([os, apps]) => add(el('div', 'row'), el('span', 'muted grow', os), el('span', 'strong', apps))));
+  let os = /android/i.test(navigator.userAgent) ? 'android' : /windows/i.test(navigator.userAgent) ? 'windows' : tg.platform === 'ios' || /iphone|ipad|mac os/i.test(navigator.userAgent) ? 'ios' : 'android';
+  const first = () => Object.keys(GUIDE.apps).find(k => GUIDE.apps[k].os === os);
+  let key = first(), step = 0, fixing = false;
+  const body = el('div', 'stack guide');
+  const close = sheet('آموزش اتصال', body);
+  const pick = (items, current, run, cls) => add(el('div', cls), ...items.map(([value, ...kids]) => {
+    const b = add(tap(el('button', value === current ? 'on' : ''), () => { run(value); draw(); }), ...kids);
+    b.setAttribute('aria-pressed', value === current); return b; }));
+  function draw() {
+    const app = GUIDE.apps[key], last = app.steps.length - 1, now = app.steps[step];
+    const head = [pick(Object.entries(GUIDE.platforms).map(([k, t]) => [k, el('span', '', t)]), os, v => { os = v; key = first(); step = 0; fixing = false; }, 'seg'),
+      pick(Object.entries(GUIDE.apps).filter(([, a]) => a.os === os).map(([k, a], i) => [k, el('b', '', a.name), el('span', 'muted', i ? a.note : '⭐️ پیشنهادی')]),
+        key, v => { key = v; step = 0; fixing = false; }, 'apps')];
+    let card, nav;
+    if (fixing) {
+      card = add(el('section', 'card'), el('h2', '', 'وصل نمی‌شوید؟ به ترتیب امتحان کنید'), add(el('ol', 'steps'), ...GUIDE.fixes.map(t => el('li', '', t))));
+      nav = add(el('div', 'actions'), btn('برگشت به آموزش', () => { fixing = false; draw(); }), btn('پیام به پشتیبانی', () => { close(); go('support'); }, 'main', 'chat'));
+    } else {
+      const bar = add(el('div', 'progress'), ...app.steps.map((_, i) => el('i', i <= step ? 'on' : '')));
+      card = add(el('section', 'card'), bar, el('div', 'muted', `گام ${num(step + 1)} از ${num(app.steps.length)}`), el('h2', '', now.title), el('p', '', now.text),
+        now.kind === 'install' && add(el('div', 'actions'), btn(`دانلود ${app.name}`, () => openLink(app.store), 'main', 'bolt')),
+        now.kind === 'copy' && add(el('div', 'stack'), ...data.services.filter(s => s.link).slice(0, 3).map(s => btn(`کپی لینک ${s.name}`, () => copy(s.link, 'لینک کپی شد'), 'main', 'copy'))));
+      card.setAttribute('aria-live', 'polite');
+      nav = add(el('div', 'actions'), step > 0 && btn('قبلی', () => { step--; draw(); }),
+        step < last ? btn('گام بعدی', () => { step++; draw(); }, 'main') : btn('وصل نشد', () => { fixing = true; draw(); }),
+        step === last && btn('وصل شدم ✓', () => { close(); toast('عالی! اتصال‌تان برقرار است'); askRating(); }, 'main'));
+    }
+    body.replaceChildren(...head, card, nav);
+  }
+  draw();
 }
 function serviceCard(s) {
   const live = s.live, over = live && ['limited', 'expired', 'disabled'].includes(live.status);
@@ -464,7 +574,9 @@ function serviceCard(s) {
       : add(el('div'), el('b', 'word', 'نامحدود'), el('span', 'muted', `${num(live.used, 1)} گیگ مصرف شده`));
     const time = live.status === 'on_hold' ? add(el('div'), el('b', '', 'از اولین اتصال'), el('span', 'muted', 'زمان شروع می‌شود'))
       : live.days !== null && add(el('div'), figure('b', '', num(Math.ceil(live.days)), 'روز'), el('span', 'muted', 'زمان مانده'));
-    add(tile, add(el('div', 'figures'), volume, time), live.total ? meter(part, low) : null);
+    const ring = live.total ? el('div', 'ring', `${num(Math.round(part * 100))}٪`) : null;
+    if (ring) { ring.style.setProperty('--p', Math.round(part * 100) + '%'); if (low) ring.style.setProperty('--tone', '#ffc557'); ring.title = 'حجم باقی‌مانده'; }
+    add(tile, add(el('div', 'figures'), volume, time, ring), live.total ? meter(part, low) : null);
     low = low || over || (live.days !== null && live.days <= 3 && live.status !== 'on_hold');
   } else tile.append(el('p', 'muted', 'سرویس شما برقرار است؛ آمار مصرف را کمی بعد دوباره ببینید.'));
   const renew = btn('تمدید', () => chat('renew', s.id), low ? 'main' : ''); renew.disabled = !data.sales_open;
@@ -479,18 +591,59 @@ function serviceCard(s) {
     toggle('تمدید خودکار ' + s.name, !!s.auto, async on => {
       try { await api('autorenew', {id: s.id, on}); toast(on ? 'تمدید خودکار روشن شد' : 'تمدید خودکار خاموش شد'); await refresh(); } catch (e) { toast(why(e), true); }
     }));
-  return add(el('section', 'service'), tile, add(el('div', 'actions'), ...(low ? [renew, link, qr] : [link, renew, qr])), auto);
+  const extra = add(el('div', 'actions more'),
+    data.addons && live && live.total && ['active', 'limited', 'on_hold'].includes(live.status) && btn('حجم اضافه', () => moreVolume(s), '', 'plus'),
+    s.connect && btn('اتصال با یک لمس', () => tg.openLink ? tg.openLink(s.connect) : window.open(s.connect, '_blank', 'noopener'), '', 'bolt'),
+    data.gift_on && btn('هدیه به دوست', () => confirmSheet('هدیه دادن ' + s.name, 'یک لینک یک‌بارمصرف ساخته می‌شود؛ هر کس آن را باز کند سرویس مال او می‌شود. لینک اتصال عوض نمی‌شود، پس بعدش از آن استفاده نکنید.', 'ساخت لینک هدیه', () => giveAway(s)), '', 'gift'));
+  return add(el('section', 'service'), tile, add(el('div', 'actions'), ...(low ? [renew, link, qr] : [link, renew, qr])), extra.childElementCount ? extra : null, auto);
+}
+async function giveAway(s) {
+  try {
+    const {link} = await api('gift', {id: s.id});
+    setTimeout(() => sheet('لینک هدیه آماده است', el('p', 'muted', 'این لینک را فقط برای همان دوستتان بفرستید.'), el('div', 'card link', link),
+      add(el('div', 'actions'), btn('کپی لینک هدیه', () => copy(link, 'لینک کپی شد'), 'main', 'copy'))), 50);
+  } catch (e) { toast(e.code === 'gift' ? 'این سرویس الان قابل هدیه دادن نیست' : why(e), true); return false; }
+}
+function moreVolume(s) {
+  const body = el('div', 'stack'), key = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const close = sheet('حجم اضافه برای ' + s.name, el('p', 'muted', `فوری از کیف پول کم می‌شود. موجودی: ${money(data.wallet)}`), body);
+  body.append(...data.addons.map(([gb, cost]) => btn(`${num(gb)} گیگ · ${money(cost)}`, () => {
+    if (data.wallet < cost) { close(); toast('موجودی کیف پول کافی نیست', true); return go('rewards'); }
+    close();
+    confirmSheet('خرید حجم اضافه', `${num(gb)} گیگ به قیمت ${money(cost)} از کیف پول خریده شود؟`, 'بله، بخر', async () => {
+      try { const r = await api('addon', {id: s.id, gb, key}); toast(r.reason); await refresh(); }
+      catch (e) { toast(e.code === 'addon' ? 'حجم اضافه نشد؛ مبلغی کم نشده است' : why(e), true); }
+    });
+  })));
+}
+function askRating() {
+  const stars = el('div', 'stars');
+  const close = sheet('از اتصال راضی هستید؟', el('p', 'muted', 'امتیاز شما کمک می‌کند سرویس بهتر شود.'), stars);
+  for (let n = 1; n <= 5; n++) {
+    const b = add(tap(el('button'), async () => {
+      try { await api('rate', {stars: n}); close(); toast(n > 3 ? 'ممنون از امتیازتان 💛' : 'ثبت شد؛ مشکل را برای ما بنویسید'); if (n <= 3) go('support'); }
+      catch (e) { toast(why(e), true); }
+    }), el('span', '', '★'));
+    b.setAttribute('aria-label', `${num(n)} ستاره`); stars.append(b);
+  }
 }
 function waitingRow(o) {
   return add(el('div', 'row'), icon('clock'), add(el('div', 'grow'), el('div', 'strong clip', o.name), el('div', 'muted', WAITING[o.status] || 'در حال پیگیری')),
     toman(o.amount, 'strong'), o.status === 'awaiting_receipt' && btn('پرداخت', () => payStep(o), 'main'));
 }
+function shortcuts() {
+  const items = [['خرید', 'shop', '#4a72f0', '#2a49c4', () => go('shop')], ['آموزش اتصال', 'bolt', '#2fc6c2', '#0a7f86', connectHelp],
+    [data.club ? 'باشگاه' : 'جایزه', 'gift', '#f6b63a', '#d9791a', () => go('rewards')], ['پشتیبانی', 'chat', '#a46cf0', '#6a3fc4', () => go('support')]];
+  return add(el('div', 'shortcuts'), ...items.map(([title, glyph, c1, c2, run]) => {
+    const mark = add(el('i'), icon(glyph)); mark.style.setProperty('--c1', c1); mark.style.setProperty('--c2', c2);
+    return add(tap(el('button'), run), mark, el('span', '', title));
+  }));
+}
 function services() {
-  const out = [...notices()];
+  const out = [...notices(), shortcuts()];
   if (data.waiting.length) out.push(add(el('section', 'list'), ...data.waiting.map(waitingRow)),
     add(el('div', 'actions'), btn('پیگیری سفارش در چت', () => chat('mine'))), el('h2', '', data.services.length ? 'سرویس‌های شما' : ''));
-  if (data.services.length) out.push(add(el('div', 'stack'), ...data.services.map(serviceCard)),
-    add(el('div', 'actions'), btn('راهنمای اتصال', connectHelp, '', 'info')));
+  if (data.services.length) out.push(add(el('div', 'stack'), ...data.services.map(serviceCard)));
   else out.push(empty('card', 'هنوز سرویس فعالی ندارید', data.waiting.length ? 'بعد از تأیید پرداخت، سرویس همین‌جا ظاهر می‌شود.' : 'یک پلن انتخاب کنید؛ لینک اتصال بعد از تأیید پرداخت می‌رسد.',
     btn('دیدن پلن‌ها', () => go('shop'), 'main'), data.trial && btn('اکانت تست رایگان', () => chat('trial'))));
   return out;
@@ -512,7 +665,7 @@ function planRow(p, plans) {
     : add(el('span', 'grow'), add(figure('div', 'name', num(p.volume), 'گیگ')), meter(p.volume / most, false, 10));
   add(row, el('span', 'radio'), wide && add(el('span', 'who'), icon(seats(p).includes('بدون') ? 'endless' : seats(p).includes('دو') ? 'users' : 'user')), text, toman(p.price));
   row.setAttribute('role', 'radio'); row.setAttribute('aria-checked', on);
-  return tap(row, () => { picked[shelf] = p.id; tg.HapticFeedback?.selectionChanged(); show('shop'); });
+  return tap(row, () => { picked[shelf] = p.id; show('shop'); });
 }
 function builder() {
   const amount = el('input'), slider = el('input', 'range');
@@ -563,6 +716,20 @@ function dock() {
 }
 
 /* ---------- referral and wallet ---------- */
+function clubCard() {
+  const c = data.club;
+  if (!c) return null;
+  const out = add(el('section', 'card'), add(el('div', 'row'), icon('star'), add(el('div', 'grow'), el('div', 'strong', c.level ? `${c.level.medal} سطح ${c.level.name}` : 'باشگاه مشتریان'),
+    el('div', 'muted', c.level ? `${num(c.level.percent)}٪ تخفیف همیشگی روی خرید و تمدید` : 'با خرید بیشتر، تخفیف همیشگی بگیرید'))));
+  if (c.next) out.append(meter(c.spent / c.next.from, false, 14), el('p', 'muted', `${money(c.next.from - c.spent)} خرید دیگر تا ${c.next.medal} ${c.next.name} (${num(c.next.percent)}٪ تخفیف)`));
+  out.append(add(el('div', 'levels'), ...c.levels.map(t => add(el('div', c.level && t.from === c.level.from ? 'on' : ''), el('b', '', t.medal + ' ' + t.name), el('span', 'muted', `${num(t.percent)}٪ از ${num(t.from)}`)))));
+  return out;
+}
+function weeklyRow() {
+  if (data.weekly === null) return null;
+  return add(el('section', 'card row'), add(el('div', 'grow'), el('div', 'strong', 'گزارش هفتگی مصرف'), el('div', 'muted', 'فقط وقتی از سرویس استفاده کرده باشید')),
+    toggle('گزارش هفتگی', data.weekly, async on => { try { await api('weekly', {on}); await refresh(); } catch (e) { toast(why(e), true); } }));
+}
 function rewards() {
   const r = data.referral, sample = data.plans.filter(p => p.category !== 'unlimited').at(-1);
   const hero = add(el('section', 'tile'), add(el('div', 'reward'), el('div', 'percent', '۲۰٪'),
@@ -575,13 +742,14 @@ function rewards() {
   else hero.append(el('p', 'muted', 'لینک دعوت الان در دسترس نیست؛ کمی بعد دوباره باز کنید.'));
   const balance = add(el('section', 'card row'), icon('wallet'), add(el('div', 'grow'), el('div', 'muted', 'موجودی کیف پول'), toman(data.wallet)),
     btn('افزایش موجودی', () => chat('wallet')));
-  return [hero, add(el('section', 'pair'), add(el('div'), el('span', 'muted', 'دوستان دعوت‌شده'), figure('b', '', num(r.members), 'نفر')),
+  return [clubCard(), hero, add(el('section', 'pair'), add(el('div'), el('span', 'muted', 'دوستان دعوت‌شده'), figure('b', '', num(r.members), 'نفر')),
       add(el('div'), el('span', 'muted', 'جایزهٔ دریافت‌شده'), toman(r.earned, '', 'b'))),
     el('h2', '', 'جایزه چطور می‌رسد؟'), add(el('section', 'card'), add(el('ol', 'steps'),
       el('li', '', 'لینک را برای دوستتان بفرستید تا با آن وارد بات شود.'), el('li', '', 'دوستتان سرویس می‌خرد یا تمدید می‌کند.'),
       el('li', '', 'بعد از تحویل، ۲۰٪ مبلغ خودکار به کیف پول شما اضافه می‌شود.')),
       sample && el('p', 'muted', `نمونه: از خرید ${num(sample.volume)} گیگ، ${money(Math.floor(sample.price / 5))} به شما می‌رسد.`)),
-    el('h2', '', 'کیف پول'), balance, el('p', 'muted note', 'با موجودی کیف پول می‌توانید سرویس بخرید؛ در مرحلهٔ پرداخت، «کیف پول» را انتخاب کنید.')];
+    el('h2', '', 'کیف پول'), balance, el('p', 'muted note', 'با موجودی کیف پول می‌توانید سرویس بخرید؛ در مرحلهٔ پرداخت، «کیف پول» را انتخاب کنید.'),
+    data.weekly !== null && el('h2', '', 'تنظیمات من'), weeklyRow()];
 }
 
 /* ---------- support ---------- */
@@ -642,14 +810,27 @@ function switchRow(title, hint, on, key) {
       ? confirmSheet('بستن فروش', 'خرید، تمدید و شارژ کیف پول برای همهٔ مشتری‌ها بسته می‌شود. سرویس‌های فعلی کار می‌کنند.', 'فروش را ببند', () => set(false), 'danger') : set(value)));
 }
 const unanswered = () => admin.tickets.filter(t => t.direction !== 'admin').length;
+function statusPicker(current) {
+  return add(el('div', 'actions'), ...[['ok', '🟢 عادی'], ['degraded', '🟡 اختلال'], ['down', '🔴 قطع']].map(([value, label]) =>
+    btn(label, () => act({op: 'set', key: 'service_status', value}, 'وضعیت سرویس ثبت شد'), value === current ? 'main' : '')));
+}
+function goSection(key) { section = key; show('admin'); scrollTo(0, 0); }
 function dashboard() {
-  const c = admin.counts, s = admin.settings, open = key => () => { section = key; show('admin'); scrollTo(0, 0); };
-  const job = (count, text, key) => count ? add(tap(el('button', 'todo'), open(key)), el('span', 'grow', `${num(count)} ${text}`), icon('next')) : null;
-  return [job(admin.receipts.length, 'رسید منتظر بررسی', 'receipts'), job(admin.todo.length, 'تحویل ناتمام', 'receipts'), job(unanswered(), 'تیکت منتظر پاسخ', 'tickets'),
+  const c = admin.counts, s = admin.settings, f = data.finance;
+  const today = f.days.find(d => d.day === new Date().toISOString().slice(0, 10))?.total || 0;
+  const job = (count, text, key) => count ? add(tap(el('button', 'todo'), () => goSection(key)), el('span', 'grow', `${num(count)} ${text}`), icon('next')) : null;
+  const small = (label, value) => add(el('div'), el('span', 'muted', label), value);
+  const hero = add(el('section', 'tile hero'), el('div', 'muted', 'فروش کارتی امروز'), figure('b', 'big', num(today), 'تومان'),
+    el('div', 'muted', `${num(c.today)} خرید امروز`), add(el('div', 'kpi'), small('سود تا امروز', toman(f.profit, '', 'b')), small('سهم من', toman(f.mine, '', 'b'))));
+  const quick = (label, glyph, run) => btn(label, run, '', glyph);
+  return [job(admin.receipts.length, 'رسید منتظر بررسی', 'receipts'), job(admin.todo.length, 'تحویل ناتمام', 'receipts'), job(unanswered(), 'تیکت منتظر پاسخ', 'tickets'), hero,
+    add(el('div', 'quick'), quick('کد تخفیف', 'tag', () => { goSection('codes'); addCode(); }), quick('پیام همگانی', 'send', () => goSection('send')), quick('پلن تازه', 'plus', () => editPlan())),
+    el('h2', '', 'وضعیت سرویس (مشتری‌ها می‌بینند)'), statusPicker(s.service_status),
     el('h2', '', 'فروشگاه'), add(el('div', 'list'), switchRow('فروش', s.sales_open ? 'مشتری‌ها می‌توانند خرید کنند' : 'خرید و تمدید بسته است', s.sales_open, 'sales_open'),
       switchRow('اکانت تست', `${num(s.trial_mb)} مگابایت، یک‌روزه`, s.trial_on, 'trial_on')),
-    el('h2', '', 'نگاه کلی'), add(el('div', 'stats'), stat('سود', toman(data.finance.profit, '', 'b')), stat('سهم من', toman(data.finance.mine, '', 'b')),
-      stat('خرید امروز', num(c.today)), stat('سرویس تحویل‌شده', num(c.services)), stat('کاربران', num(c.users)), stat('اکانت تست', num(c.trials))),
+    el('h2', '', 'نگاه کلی'), add(el('div', 'stats'), stat('کاربران', num(c.users)), stat('سرویس تحویل‌شده', num(c.services)), stat('اکانت تست داده‌شده', num(c.trials)),
+      admin.rating && stat('امتیاز اتصال', admin.rating.count ? `${num(admin.rating.average, 1)} از ۵ (${num(admin.rating.count)} نفر)` : 'هنوز نظری نیست'),
+      stat('منتظر تسویه', toman(f.pending, '', 'b'))),
     el('h2', '', 'فروش کارتی ۱۴ روز اخیر'), chart()];
 }
 function decide(item, decision) {
@@ -698,27 +879,60 @@ function editPlan(plan) {
       category: select.value, active: !!p.active}}, 'پلن ذخیره شد')) close();
   }, 'main'));
 }
+const offer = c => c.fixed_toman ? `${money(c.fixed_toman)} تخفیف` : `${num(c.percent)}٪ تخفیف` + (c.cap_toman ? ` تا ${money(c.cap_toman)}` : '');
+function codeCard(c) {
+  const rules = [c.min_toman && `خرید از ${money(c.min_toman)}`, c.first_only && 'فقط اولین خرید', c.expires_at && 'تا ' + date(c.expires_at)].filter(Boolean);
+  const link = admin.bot_link && `${admin.bot_link}?start=code_${c.code}`;
+  return add(el('section', 'card' + (c.active ? '' : ' off-plan')),
+    add(el('div', 'row'), add(el('div', 'grow'), el('div', 'strong', c.code), el('div', 'muted', offer(c))),
+      toggle(c.code, !!c.active, on => act({op: 'code_state', code: c.code, on}, on ? 'کد روشن شد' : 'کد خاموش شد'))),
+    rules.length ? el('div', 'muted', rules.join('، ')) : null, meter(c.used / c.max_uses, false, 10),
+    el('div', 'muted', `${num(c.used)} از ${num(c.max_uses)} استفاده، فروش ${money(c.sales)}، تخفیف داده‌شده ${money(c.given)}`),
+    !!c.active && add(el('div', 'actions'),
+      link && btn('کپی لینک کد', () => copy(link, 'لینک کپی شد'), '', 'copy'),
+      btn('اعلام به مشتری‌ها', () => {
+        message = `🎁 ${offer(c)} با کد ${c.code}` + (link ? `\n${link}` : ''); section = 'send'; show('admin'); scrollTo(0, 0);
+      }, '', 'send')));
+}
 function addCode() {
-  const [codeBox, code] = field('کد (انگلیسی، مثلاً EID20)', ''), [percentBox, percent] = field('درصد تخفیف', 20, 'number');
+  let kind = 'percent', first = false;
+  const [codeBox, code] = field('کد (خالی بگذارید تا خودکار ساخته شود)', ''), [valueBox, value] = field('درصد تخفیف', 20, 'number');
+  const [capBox, cap] = field('سقف تخفیف به تومان (۰ یعنی بدون سقف)', 0, 'money'), [minBox, min] = field('حداقل مبلغ خرید (۰ یعنی آزاد)', 0, 'money');
   const [usesBox, uses] = field('حداکثر تعداد استفاده', 50, 'number'), [daysBox, days] = field('مهلت به روز (۰ یعنی بدون مهلت)', 7, 'number');
-  const actions = el('div', 'actions'), close = sheet('کد تخفیف تازه', codeBox, percentBox, usesBox, daysBox, el('p', 'muted', 'مشتری کد را هنگام خرید می‌نویسد یا در چت می‌فرستد: ‎/code CODE'), actions);
-  code.dir = 'ltr';
+  const kinds = el('div', 'seg'), paint = () => {
+    kinds.replaceChildren(...[['percent', 'درصدی'], ['fixed', 'مبلغ ثابت']].map(([key, label]) => segButton(label, key === kind, () => {
+      kind = key; value.value = key === 'percent' ? 20 : 20000; paint();
+    })));
+    valueBox.firstChild.textContent = kind === 'percent' ? 'درصد تخفیف (تا ۹۰)' : 'مبلغ تخفیف به تومان';
+    capBox.hidden = kind !== 'percent';
+  };
+  paint();
+  const firstRow = el('div', 'row'), paintFirst = () => firstRow.replaceChildren(add(el('div', 'grow'), el('div', 'strong', 'فقط اولین خرید'), el('div', 'muted', 'برای جذب مشتری تازه')),
+    toggle('فقط اولین خرید', first, on => { first = on; paintFirst(); }));
+  paintFirst();
+  const actions = el('div', 'actions'), close = sheet('کد تخفیف تازه', codeBox, kinds, valueBox, capBox, minBox, usesBox, daysBox, firstRow, actions);
+  code.dir = 'ltr'; code.maxLength = 24;
   actions.append(btn('ساخت کد', async () => {
-    if (await act({op: 'code_save', code: code.value, percent: latin(percent.value), max_uses: latin(uses.value), days: latin(days.value)}, 'کد ساخته شد')) close();
+    const amount = latin(value.value);
+    if (await act({op: 'code_save', code: code.value, percent: kind === 'percent' ? amount : 0, fixed_toman: kind === 'fixed' ? amount : 0,
+      cap_toman: kind === 'percent' ? latin(cap.value) : 0, min_toman: latin(min.value), first_only: first, max_uses: latin(uses.value), days: latin(days.value)}, 'کد ساخته شد')) close();
   }, 'main'));
 }
 function plans() {
-  const row = p => add(el('div', 'row' + (p.active ? '' : ' off-plan')), add(el('div', 'grow'), el('div', 'strong', p.name),
-      el('div', 'muted', `${money(p.price)}، ${p.category === 'unlimited' ? 'نامحدود' : num(p.volume) + ' گیگ'}، ${num(p.days)} روز`)),
-    btn('ویرایش', () => editPlan(p)), toggle(p.name, !!p.active, value => act({op: 'plan', plan: {...p, active: value}}, value ? 'پلن روشن شد' : 'پلن خاموش شد')));
+  const row = p => add(el('div', 'row' + (p.active ? '' : ' off-plan')),
+    add(tap(el('button', 'press grow'), () => editPlan(p)), add(el('span', 'grow'),
+      el('div', 'strong', p.category === 'unlimited' ? seats(p) : p.category === 'volume' ? num(p.volume) + ' گیگ' : p.name),
+      el('div', 'muted', `${money(p.price)}، ${DAYS(p.days)}`)), icon('next')),
+    toggle(p.name, !!p.active, value => act({op: 'plan', plan: {...p, active: value}}, value ? 'پلن روشن شد' : 'پلن خاموش شد')));
   const live = admin.plans.filter(p => p.active), off = admin.plans.filter(p => !p.active);
-  return [btn('پلن تازه', () => editPlan(), 'main', 'plus'), el('h2', '', 'در حال فروش'),
-    live.length ? add(el('div', 'list'), ...live.map(row)) : empty('shop', 'هیچ پلنی روشن نیست', 'مشتری‌ها فقط پلن دلخواه را می‌بینند.'),
-    off.length && el('h2', '', 'خاموش'), off.length && add(el('div', 'list'), ...off.map(row)),
-    el('h2', '', 'کدهای تخفیف'), btn('کد تازه', addCode, '', 'plus'),
-    admin.codes.length ? add(el('div', 'list'), ...admin.codes.map(c => add(el('div', 'row' + (c.active ? '' : ' off-plan')),
-      add(el('div', 'grow'), el('div', 'strong', c.code), el('div', 'muted', `${num(c.percent)}٪، ${num(c.used)} از ${num(c.max_uses)} استفاده${c.expires_at ? '، تا ' + date(c.expires_at) : ''}`)),
-      !!c.active && btn('خاموش', () => act({op: 'code_off', code: c.code}, 'کد خاموش شد'), 'bad')))) : el('p', 'muted note', 'کدی ساخته نشده است.')];
+  const group = (title, list) => list.length ? [el('h2', '', title), add(el('div', 'list'), ...list.map(row))] : [];
+  return [btn('پلن تازه', () => editPlan(), 'main', 'plus'),
+    ...group('حجمی', live.filter(p => p.category !== 'unlimited')), ...group('نامحدود', live.filter(p => p.category === 'unlimited')),
+    !live.length && empty('shop', 'هیچ پلنی روشن نیست', 'مشتری‌ها فقط پلن دلخواه را می‌بینند.'), ...group('خاموش', off)];
+}
+function codes() {
+  return [btn('کد تازه', addCode, 'main', 'plus'), el('h2', '', 'کدهای تخفیف'),
+    admin.codes.length ? add(el('div', 'stack two'), ...admin.codes.map(codeCard)) : empty('tag', 'هنوز کدی نساخته‌اید', 'با یک کد تخفیف، مشتری تازه بیاورید یا قدیمی‌ها را برگردانید.')];
 }
 function editSetting(key, title, value, type) {
   const [box, input] = field(title, value, type), actions = el('div', 'actions');
@@ -728,7 +942,7 @@ function editSetting(key, title, value, type) {
 function settings() {
   const s = admin.settings;
   const item = (key, title, value, shown, type) => add(el('div', 'row'),
-    add(el('div', 'grow'), el('div', 'muted', title), el('div', 'strong', shown)), btn('تغییر', () => editSetting(key, title, value, type)));
+    add(tap(el('button', 'press grow'), () => editSetting(key, title, value, type)), add(el('span', 'grow'), el('div', 'muted', title), el('div', 'strong', shown)), icon('next')));
   const card = el('bdi', '', s.card_number.replace(/(\d{4})(?=\d)/g, '$1 ')); card.dir = 'ltr';
   const cardRow = item('card_number', 'شماره کارت', s.card_number, ''); cardRow.querySelector('.strong').append(card);
   return [el('h2', '', 'دریافت وجه'), add(el('div', 'list'), cardRow, item('card_holder', 'نام صاحب کارت', s.card_holder, s.card_holder)),
@@ -784,11 +998,11 @@ async function openUser(id) {
   let u;
   try { u = await api('admin', {op: 'user', id}); } catch (e) { return toast(why(e), true); }
   const body = el('div', 'stack');
-  const close = sheet('کاربر ' + u.id, body);
+  const close = sheet(personName(u), body);
   const paint = () => {
     const [giftBox, gift] = field('هدیه به کیف پول (تومان)', '', 'money');
-    body.replaceChildren(add(el('div', 'stats'), stat('کیف پول', toman(u.balance, '', 'b')), stat('خرید موفق', num(u.purchases)), stat('دعوت‌شده', num(u.invited))),
-      giftBox, btn('دادن هدیه', async () => {
+    body.replaceChildren(el('bdi', 'muted', u.username ? `@${u.username} · ${u.id}` : String(u.id)), add(el('div', 'stats'), stat('کیف پول', toman(u.balance, '', 'b')), stat('خرید موفق', num(u.purchases)), stat('دعوت‌شده', num(u.invited))),
+      ...(u.owner ? resellerBox(u, paint) : []), giftBox, btn('دادن هدیه', async () => {
         try { u = await api('admin', {op: 'gift', id: u.id, amount: latin(gift.value)}); toast('هدیه ثبت شد'); paint(); } catch (e) { toast(why(e), true); }
       }, 'main'),
       btn(u.blocked ? 'رفع مسدودی' : 'مسدود کردن', () => confirmSheet(u.blocked ? 'رفع مسدودی' : 'مسدود کردن کاربر',
@@ -800,13 +1014,22 @@ async function openUser(id) {
   };
   paint();
 }
+function resellerBox(u, paint) {
+  const [box, input] = field('تخفیف نمایندگی (٪، صفر یعنی نماینده نیست)', u.reseller || 0, 'number');
+  return [box, btn(u.reseller ? 'ذخیرهٔ تخفیف نماینده' : 'نماینده کردن', async () => {
+    try { u.reseller = (await api('admin', {op: 'reseller', id: u.id, percent: Number(latin(input.value)) || 0})).percent; toast('ثبت شد'); paint(); }
+    catch (e) { toast(why(e), true); }
+  })];
+}
+const personName = u => u.name || (u.username ? '@' + u.username : 'کاربر ' + u.id);
 function users() {
-  const [box, input] = field('آیدی عددی، کد سفارش یا نام سرویس', term);
+  const [box, input] = field('اسم، یوزرنیم، آیدی، کد سفارش یا نام سرویس', term);
   input.onkeydown = e => { if (e.key === 'Enter') { term = input.value; people = null; show('admin'); } };
   const search = btn('جستجو', () => { term = input.value; people = null; show('admin'); }, 'main');
   if (!people) { loadPeople(); return [box, add(el('div', 'actions'), search), el('div', 'skel')]; }
   return [box, add(el('div', 'actions'), search), el('h2', '', term ? 'نتیجه' : 'تازه‌ترین کاربران'),
-    people.length ? add(el('div', 'list'), ...people.map(u => add(el('div', 'row'), add(el('div', 'grow'), el('div', 'strong', 'کاربر ' + u.id),
+    people.length ? add(el('div', 'list'), ...people.map(u => add(el('div', 'row'), add(el('div', 'grow'), el('div', 'strong clip', personName(u)),
+      el('bdi', 'muted', u.username ? `@${u.username} · ${u.id}` : String(u.id)),
       el('div', 'muted', `${num(u.purchases)} خرید، کیف پول ${money(u.balance)}${u.blocked ? '، مسدود' : ''}`)), btn('دیدن', () => openUser(u.id)))))
       : empty('users', 'کاربری پیدا نشد')];
 }
@@ -831,12 +1054,104 @@ function announce() {
     outbox.recent.length && el('h2', '', 'پیام‌های اخیر'), outbox.recent.length && add(el('div', 'list'), ...outbox.recent.map(b =>
       add(el('div'), el('div', 'clip', b.body), el('div', 'muted', `${num(b.sent)} از ${num(b.total)} فرستاده شد${b.failed ? `، ${num(b.failed)} ناموفق` : ''}، ${date(b.created_at)}`))))];
 }
-const SECTIONS = {dash: ['داشبورد', dashboard], receipts: ['رسیدها', receipts], tickets: ['تیکت‌ها', tickets],
-  users: ['کاربران', users], send: ['پیام', announce], plans: ['پلن‌ها', plans], finance: ['مالی', finance], settings: ['تنظیمات', settings]};
+const DAYS_OF_WEEK = [[5, 'شنبه'], [6, 'یکشنبه'], [0, 'دوشنبه'], [1, 'سه‌شنبه'], [2, 'چهارشنبه'], [3, 'پنج‌شنبه'], [4, 'جمعه']];
+const saveGrowth = (settings, done) => act({op: 'growth', settings}, done || 'ذخیره شد');
+function editNumbers(title, note, fields, done) {
+  const boxes = fields.map(([key, label, value, type]) => [key, ...field(label, value, type || 'number')]), actions = el('div', 'actions');
+  const close = sheet(title, el('p', 'muted', note), ...boxes.map(b => b[1]), actions);
+  actions.append(btn('ذخیره', async () => { if (await saveGrowth(Object.fromEntries(boxes.map(([key, , input]) => [key, latin(input.value)])), done)) close(); }, 'main'));
+}
+function editTier(tiers, index) {
+  const t = index < 0 ? {name: '', from: '', percent: 5} : tiers[index];
+  const [nameBox, name] = field('نام سطح', t.name), [fromBox, from] = field('از مجموع خرید (تومان)', t.from, 'money'), [percentBox, percent] = field('درصد تخفیف (تا ۵۰)', t.percent, 'number');
+  const actions = el('div', 'actions'), close = sheet(index < 0 ? 'سطح تازه' : 'ویرایش سطح', nameBox, fromBox, percentBox, actions);
+  const rest = tiers.filter((_, i) => i !== index);
+  actions.append(btn('ذخیره', async () => { if (await saveGrowth({tiers: [...rest, {name: name.value, from: latin(from.value), percent: latin(percent.value)}]}, 'سطح ذخیره شد')) close(); }, 'main'),
+    index >= 0 && btn('حذف', async () => { if (await saveGrowth({tiers: rest}, 'سطح حذف شد')) close(); }, 'bad'));
+}
+function growth() {
+  const g = admin.growth;
+  const onOff = (title, hint, key) => add(el('div', 'row'), add(el('div', 'grow'), el('div', 'strong', title), el('div', 'muted', hint)),
+    toggle(title, g[key], on => saveGrowth({[key]: on}, `${title} ${on ? 'روشن' : 'خاموش'} شد`)));
+  const open = (title, value, run) => add(el('div', 'row'), add(tap(el('button', 'press grow'), run), add(el('span', 'grow'), el('div', 'muted', title), el('div', 'strong', value)), icon('next')));
+  const day = DAYS_OF_WEEK.find(d => d[0] === g.weekly_day)[1];
+  return [el('h2', '', 'باشگاه مشتریان'), add(el('div', 'list'), onOff('باشگاه', 'تخفیف همیشگی بر اساس مجموع خرید', 'club_on'),
+      ...g.tiers.map((t, i) => open(`${['🥉', '🥈', '🥇', '💎', '👑'][i]} ${t.name} · ${num(g.sizes[i] || 0)} نفر`, `${num(t.percent)}٪ تخفیف از ${money(t.from)}`, () => editTier(g.tiers, i)))),
+    g.tiers.length < 5 && add(el('div', 'actions'), btn('سطح تازه', () => editTier(g.tiers, -1), '', 'plus')),
+    el('p', 'muted note', 'تخفیف سطح و کد تخفیف جمع نمی‌شوند؛ هر کدام بیشتر بود اعمال می‌شود.'),
+    el('h2', '', 'تخفیف خودکار برای نخریده‌ها'), add(el('div', 'list'), onOff('تخفیف برگشت', 'کد شخصی برای کسی که تست گرفت و نخرید', 'comeback_on'),
+      open('تنظیم پیشنهاد', `${num(g.comeback_percent)}٪، ${num(g.comeback_delay)} ساعت بعد از تست، مهلت ${num(g.comeback_valid)} ساعت`, () => editNumbers('تخفیف برگشت', 'ساعت‌ها از زمان گرفتن تست حساب می‌شوند.',
+        [['comeback_percent', 'درصد تخفیف', g.comeback_percent], ['comeback_delay', 'چند ساعت بعد از تست', g.comeback_delay], ['comeback_valid', 'مهلت کد (ساعت)', g.comeback_valid]]))),
+    el('h2', '', 'گزارش هفتگی و هدیه'), add(el('div', 'list'), onOff('گزارش هفتگی', 'فقط به کسی که مصرف داشته؛ مشتری می‌تواند خاموشش کند', 'weekly_on'),
+      open('روز ارسال', day, () => {
+        const actions = el('div', 'stack'), close = sheet('روز ارسال گزارش', actions);
+        actions.append(...DAYS_OF_WEEK.map(([key, title]) => btn(title, async () => { if (await saveGrowth({weekly_day: key})) close(); }, key === g.weekly_day ? 'main' : '')));
+      }), onOff('هدیه دادن سرویس', 'مشتری سرویسش را با لینک به دوستش می‌دهد', 'gift_on'),
+      onOff('فروش حجم اضافه', 'فوری از کیف پول، به قیمت هر گیگ دلخواه؛ قبل از روشن کردن یک بار خودتان امتحان کنید', 'addon_on'))];
+}
+let resellerData = null;
+async function loadResellers() {
+  try { resellerData = await api('admin', {op: 'resellers'}); } catch (e) { resellerData = {resellers: []}; toast(why(e), true); }
+  if (tab === 'admin' && section === 'resellers') show('admin');
+}
+function reloadResellers() { resellerData = null; if (section === 'resellers') show('admin'); }
+async function savePercent(id, percent) {
+  try { await api('admin', {op: 'reseller', id, percent}); toast(percent ? 'تخفیف ثبت شد' : 'نمایندگی لغو شد'); reloadResellers(); return true; }
+  catch (e) { toast(why(e), true); return false; }
+}
+function addReseller() {
+  const [idBox, id] = field('آیدی عددی کاربر (باید یک بار بات را زده باشد)', '', 'number');
+  const [pBox, percent] = field('درصد تخفیف (۱ تا ۵۰)', 15, 'number');
+  const close = sheet('نمایندهٔ تازه', idBox, pBox, add(el('div', 'actions'), btn('ثبت', async () => {
+    if (await savePercent(Number(latin(id.value)), Number(latin(percent.value)))) close();
+  }, 'main')));
+}
+async function openReseller(id) {
+  let r;
+  try { r = await api('admin', {op: 'reseller_detail', id}); } catch (e) { return toast(why(e), true); }
+  const body = el('div', 'stack'), close = sheet(personName(r), body);
+  const states = o => WAITING[o.status] || ({delivered: 'تحویل شده', rejected: 'رد شده', cancelled: 'لغو شده'})[o.status] || o.status;
+  const edit = [];
+  if (resellerData?.owner) {
+    const [pBox, percent] = field('درصد تخفیف', r.percent, 'number');
+    const [gBox, gift] = field('شارژ کیف پول نماینده (تومان)', '', 'money');
+    edit.push(pBox, btn('ذخیرهٔ درصد', async () => { if (await savePercent(id, Number(latin(percent.value)))) close(); }, 'main'),
+      gBox, btn('شارژ کیف پول', () => confirmSheet('شارژ کیف پول', `${gift.value} تومان به کیف پول ${personName(r)} اضافه شود؟`, 'اضافه کن', async () => {
+        try { await api('admin', {op: 'gift', id, amount: latin(gift.value)}); toast('شارژ شد'); close(); reloadResellers(); }
+        catch (e) { toast(why(e), true); return false; }
+      })),
+      btn('لغو نمایندگی', () => confirmSheet('لغو نمایندگی', 'تخفیف او برداشته می‌شود؛ سرویس‌ها و کیف پولش می‌ماند.', 'لغو کن',
+        async () => { if (await savePercent(id, 0)) close(); else return false; }, 'danger'), 'bad'));
+  }
+  body.replaceChildren(el('bdi', 'muted', r.username ? `@${r.username} · ${r.id}` : String(r.id)),
+    add(el('div', 'stats'), stat('کیف پول', toman(r.balance, '', 'b')), stat('تخفیف', num(r.percent) + '٪'),
+      stat('فروش این ماه', toman(r.month_total, '', 'b')), stat('سرویس این ماه', num(r.month_count)),
+      stat('کل خرید', toman(r.total, '', 'b')), stat('تخفیف داده‌شده', toman(r.discounted, '', 'b'))),
+    ...edit, el('h2', '', 'سفارش‌ها'),
+    r.orders.length ? add(el('div', 'list'), ...r.orders.map(o => add(el('div'), el('div', 'strong', o.name || '—'),
+      el('div', 'muted', `${o.plan}، ${money(o.amount)}، ${states(o)}، ${date(o.created_at)}`)))) : el('p', 'muted', 'هنوز سفارشی ندارد.'));
+}
+function resellers() {
+  if (!resellerData) { loadResellers(); return [el('div', 'skel')]; }
+  const list = resellerData.resellers, sum = key => list.reduce((n, r) => n + r[key], 0);
+  return [add(el('div', 'stats'), stat('نمایندگان', num(list.length)), stat('فروش این ماه', toman(sum('month_total'), '', 'b')),
+      stat('سرویس این ماه', num(sum('month_count'))), stat('تخفیف داده‌شده', toman(sum('discounted'), '', 'b'))),
+    resellerData.owner ? add(el('div', 'actions'), btn('نمایندهٔ تازه', addReseller, 'main', 'plus')) : null,
+    list.length ? add(el('div', 'list'), ...list.map(r => add(el('div', 'row'), add(tap(el('button', 'press grow'), () => openReseller(r.id)),
+      add(el('span', 'grow'), el('div', 'strong clip', `${personName(r)} · ${num(r.percent)}٪`),
+        el('div', 'muted', `${num(r.month_count)} سرویس این ماه · کیف پول ${money(r.balance)}`)), icon('next')))))
+      : empty('users', 'هنوز نماینده‌ای ندارید')];
+}
+const SECTIONS = {dash: ['داشبورد', dashboard, 'home'], receipts: ['رسیدها', receipts, 'receipt'], tickets: ['تیکت‌ها', tickets, 'chat'],
+  users: ['کاربران', users, 'users'], resellers: ['نمایندگان', resellers, 'users'], plans: ['پلن‌ها', plans, 'box'], codes: ['تخفیف‌ها', codes, 'tag'], finance: ['مالی', finance, 'chart'],
+  send: ['پیام همگانی', announce, 'send'], growth: ['باشگاه', growth, 'star'], settings: ['تنظیمات', settings, 'gear']};
 function manage() {
   const nav = el('div', 'subnav');
+  if (section === 'growth' && !admin.growth) section = 'dash';
   for (const [key, [title]] of Object.entries(SECTIONS)) {
-    const b = segButton(title, key === section, () => { section = key; show('admin'); });
+    if (key === 'growth' && !admin.growth) continue;
+    const b = segButton('', key === section, () => { section = key; show('admin'); });
+    b.append(icon(SECTIONS[key][2]), el('span', '', title));
     const count = key === 'receipts' ? admin.receipts.length + admin.todo.length : key === 'tickets' ? unanswered() : 0;
     if (count) b.append(el('span', 'dot', num(count)));
     nav.append(b);
@@ -848,11 +1163,24 @@ function manage() {
 const PAGES = {services: ['سرویس‌ها', 'card', services], shop: ['خرید', 'shop', shop], rewards: ['جایزه', 'gift', rewards],
   support: ['پشتیبانی', 'chat', support], admin: ['مدیریت', 'admin', manage]};
 function go(name) { show(name); scrollTo(0, 0); }
+const PERSIAN_NUMBER = /^[۰-۹٬٫]+$/;
+let screen = '';
+function countUp() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const node of view.querySelectorAll('.figures>div>b, .kpi b, .stats b, .hero b.big, .pair b')) {
+    const text = node.firstChild;
+    if (!text || text.nodeType !== 3 || !PERSIAN_NUMBER.test(text.data)) continue;
+    const final = text.data, target = Number(latin(final).replace('٫', '.')), places = final.includes('٫') ? 1 : 0, start = performance.now();
+    if (!target) continue;
+    const frame = now => { const t = Math.min(1, (now - start) / 600);
+      text.data = t < 1 ? num(target * (1 - (1 - t) ** 3), places) : final; if (t < 1) requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  }
+}
 function show(name) {
-  const moved = name !== tab;
   tab = name;
   $('tabs').replaceChildren(...Object.entries(PAGES).filter(([key]) => key !== 'admin' || data.admin).map(([key, [title, glyph]]) => {
-    const b = add(tap(el('button', key === tab ? 'on' : ''), () => go(key)), icon(glyph), el('span', '', title));
+    const b = add(tap(el('button', key === tab ? 'on' : ''), () => go(key)), icon(glyph), el('span', '', key === 'rewards' && data.club ? 'باشگاه' : title));
     if (key === tab) b.setAttribute('aria-current', 'page');
     const count = key === 'admin' && admin ? admin.receipts.length + admin.todo.length + unanswered() : 0;
     if (count) b.append(el('span', 'dot', num(count)));
@@ -860,17 +1188,25 @@ function show(name) {
   }));
   const purse = add(tap(el('button', 'purse'), () => go('rewards')), icon('wallet'), el('span', '', money(data.wallet)));
   purse.setAttribute('aria-label', 'کیف پول: ' + money(data.wallet));
-  $('purse').replaceChildren(purse); $('bottom').hidden = false;
+  $('purse').replaceChildren(...(tab === 'admin' ? [] : [purse])); $('bottom').hidden = false;
+  $('hello').textContent = tab === 'admin' ? 'پنل مدیریت' : greeting;
   view.removeAttribute('aria-busy');
   view.replaceChildren(...PAGES[tab][2]().filter(Boolean));
-  if (moved) { view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+  const shown = Object.keys(PAGES).filter(key => key !== 'admin' || data.admin);
+  $('tabs').style.setProperty('--n', shown.length); $('tabs').style.setProperty('--i', shown.indexOf(tab));
+  const at = [tab, tab === 'admin' ? section + !!admin : tab === 'shop' ? shelf : !!thread].join();
+  view.classList.toggle('fresh', at !== screen);
+  if (at !== screen) { screen = at; countUp(); }
   dock(); backButton();
 }
+addEventListener('click', e => { if (e.target.closest?.('button')) tg.HapticFeedback?.selectionChanged(); }, true);
 $('logo').append(icon('bolt'));
 const first = tg.initDataUnsafe?.user?.first_name;
-$('hello').textContent = first ? `سلام ${first}` : 'پنل کاربری';
+const greeting = first ? `سلام ${first}` : 'پنل کاربری';
 refresh();
 </script>
 </body>
 </html>
 """
+
+PAGE = PAGE.replace('/*GUIDE*/', json.dumps({'platforms': PLATFORMS, 'apps': APPS, 'fixes': FIXES}, ensure_ascii=False))

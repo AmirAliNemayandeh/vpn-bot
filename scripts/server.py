@@ -27,8 +27,10 @@ from growth import run_growth  # noqa: E402
 from maintenance import run_maintenance  # noqa: E402
 from miniapp import handle_miniapp  # noqa: E402
 from miniapp_page import HEADERS  # noqa: E402
+from web_page import HEADERS as PANEL_HEADERS  # noqa: E402
 from service import process_update, settings_from_env  # noqa: E402
 from shop_api import UPLOAD_BODY_LIMIT  # noqa: E402
+from connect_page import HEADERS as CONNECT_HEADERS  # noqa: E402
 from store import Store  # noqa: E402
 from telegram_api import TelegramAPI, TelegramAPIError  # noqa: E402
 
@@ -133,7 +135,7 @@ async def serve_http(reader, writer, store, telegram, settings, token):
             result = 200, "application/json", '{"status":"ok"}'
         else:
             try:
-                result = await handle_miniapp(method, path, headers.get("x-init-data"), body,
+                result = await handle_miniapp(method, path, headers.get("x-panel-session" if path.startswith("/panel") else "x-init-data"), body,
                                               store, telegram, settings, token)
             except Exception as error:
                 print("mini app request failed:", type(error).__name__)
@@ -141,7 +143,8 @@ async def serve_http(reader, writer, store, telegram, settings, token):
         status, kind, text = result or (404, "text/plain", "Not Found")
         content = text.encode("utf-8")
         writer.write((f"HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {len(content)}\r\n"
-                      + "".join(f"{name}: {value}\r\n" for name, value in HEADERS.items()) +
+                      + "".join(f"{name}: {value}\r\n" for name, value in
+                                (CONNECT_HEADERS if path == "/connect" else PANEL_HEADERS if path.startswith("/panel") else HEADERS).items()) +
                       "Connection: close\r\n\r\n").encode() + content)
         await writer.drain()
     except Exception:

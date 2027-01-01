@@ -96,11 +96,13 @@ class Store(SupportStore, AdminStore, OrderInputStore, WalletStore, RenewalStore
                            display_name=None, name_key=None, public_code=None, payment_method='card'):
         if payment_method not in ('card', 'wallet'):
             raise ValueError('Invalid payment method')
-        await discounts.reserve(self, order_id, user_id)
+        plan = await self.db.prepare('SELECT price_toman FROM plans WHERE id=?').bind(plan_id).first()
+        if plan:
+            await discounts.reserve(self, order_id, user_id, plan['price_toman'], payment_method == 'wallet')
         result = await self.db.prepare(
             "INSERT OR IGNORE INTO orders "
             "(id, buyer_id, plan_id, plan_name, amount_toman, duration_days, volume_gb, source_callback_id,display_name,display_name_key,public_code,payment_method,status,unlimited) "
-            "SELECT ?, ?, id, name, price_toman - price_toman * COALESCE((SELECT percent FROM order_discounts WHERE order_id=?),0) / 100, duration_days, volume_gb, ?,?,?,?,?,CASE WHEN ?='wallet' THEN 'approved' ELSE 'awaiting_receipt' END, category='unlimited' "
+            "SELECT ?, ?, id, name, " + discounts.priced('price_toman') + ", duration_days, volume_gb, ?,?,?,?,?,CASE WHEN ?='wallet' THEN 'approved' ELSE 'awaiting_receipt' END, category='unlimited' "
             "FROM plans WHERE id = ? AND active = 1 AND ("
             "(category != 'custom' AND (?=1 OR EXISTS (SELECT 1 FROM inventory_items "
             "WHERE plan_id = plans.id AND status = 'available'))) "

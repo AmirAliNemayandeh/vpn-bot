@@ -1,6 +1,8 @@
 """One friendly nudge to people who tried the service or let it lapse."""
 from datetime import datetime, timezone
+from html import escape
 
+import club
 from menu import button
 from reports import TEHRAN
 
@@ -28,7 +30,8 @@ async def _candidates(store):
         "AND NOT EXISTS (SELECT 1 FROM reminders_sent r WHERE r.user_id=o.buyer_id AND r.kind='ended' AND r.ref=o.id) "
         "AND o.buyer_id NOT IN (SELECT user_id FROM blocked_users) LIMIT ?"
     ).bind(BATCH).run()
-    return [*trial.results, *ended.results][:BATCH]
+    offered = (await club.config(store))['comeback_on']  # The personal offer replaces this nudge.
+    return [*([] if offered else trial.results), *ended.results][:BATCH]
 
 
 async def send_reminders(store, telegram, settings, now=None):
@@ -50,4 +53,33 @@ async def send_reminders(store, telegram, settings, now=None):
             sent += 1
         except Exception as error:
             print('reminder failed:', type(error).__name__, error)
+    return sent
+
+
+async def send_unpaid(store, telegram, settings):
+    """Half an hour after an order with no receipt, once."""
+    if not settings.sales_open:
+        return 0
+    rows = await store.db.prepare(
+        "SELECT o.id,o.buyer_id,o.plan_name,o.amount_toman FROM orders o WHERE o.status='awaiting_receipt' "
+        "AND o.cancelled_at IS NULL AND o.receipt_file_id IS NULL AND o.created_at<=datetime('now','-30 minutes') "
+        "AND o.created_at>datetime('now','-1 day') "
+        "AND NOT EXISTS (SELECT 1 FROM reminders_sent r WHERE r.user_id=o.buyer_id AND r.kind='unpaid' AND r.ref=o.id) "
+        "AND o.buyer_id NOT IN (SELECT user_id FROM blocked_users) ORDER BY o.created_at DESC LIMIT ?"
+    ).bind(BATCH).run()
+    sent = 0
+    for row in rows.results:
+        claimed = await store.db.prepare(
+            "INSERT OR IGNORE INTO reminders_sent(user_id,kind,ref) VALUES(?,'unpaid',?)"
+        ).bind(row['buyer_id'], row['id']).run()
+        if not claimed.meta.changes:
+            continue
+        try:
+            await telegram.send_message(row['buyer_id'],
+                f'🙂 سفارش <b>{escape(str(row["plan_name"]))}</b> هنوز منتظر رسید است.\nعکس رسید را همین‌جا بفرستید.',
+                {'inline_keyboard': [[button('💳 دیدن شماره کارت', f'pay:{row["id"]}', 'success')],
+                                     [button('انصراف از سفارش', f'cancel:ask:{row["id"]}')]]})
+            sent += 1
+        except Exception as error:
+            print('unpaid reminder failed:', type(error).__name__)
     return sent

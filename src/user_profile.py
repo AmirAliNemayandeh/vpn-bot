@@ -14,17 +14,19 @@ async def search_users(store, term):
     term = str(term or '').strip().translate(DIGITS)[:64]
     base = ("SELECT u.telegram_user_id AS id,u.created_at,w.balance_toman AS balance,"
             "(SELECT COUNT(*) FROM orders o WHERE o.buyer_id=u.telegram_user_id AND o.status='delivered') AS purchases,"
-            "EXISTS (SELECT 1 FROM blocked_users b WHERE b.user_id=u.telegram_user_id) AS blocked "
-            "FROM users u LEFT JOIN wallet_accounts w ON w.user_id=u.telegram_user_id ")
+            "EXISTS (SELECT 1 FROM blocked_users b WHERE b.user_id=u.telegram_user_id) AS blocked,"
+            "COALESCE(n.name,'') AS name,COALESCE(n.username,'') AS username "
+            "FROM users u LEFT JOIN wallet_accounts w ON w.user_id=u.telegram_user_id "
+            "LEFT JOIN user_names n ON n.user_id=u.telegram_user_id ")
     if not term:
         rows = await _all(store, base + 'ORDER BY u.created_at DESC LIMIT 20')
     else:
-        like = f'%{term}%'
-        rows = await _all(store, base + 'WHERE CAST(u.telegram_user_id AS TEXT) LIKE ? OR EXISTS '
+        like = f'%{term.lstrip("@")}%'
+        rows = await _all(store, base + 'WHERE CAST(u.telegram_user_id AS TEXT) LIKE ? OR n.name LIKE ? OR n.username LIKE ? OR EXISTS '
                           '(SELECT 1 FROM orders o WHERE o.buyer_id=u.telegram_user_id AND (o.id LIKE ? '
                           'OR o.id IN (SELECT order_id FROM panel_clients WHERE username LIKE ?))) LIMIT 20',
-                          like, like, like)
-    return [{key: row[key] for key in ('id', 'created_at', 'balance', 'purchases', 'blocked')} for row in rows]
+                          like, like, like, like, like)
+    return [{key: row[key] for key in ('id', 'name', 'username', 'created_at', 'balance', 'purchases', 'blocked')} for row in rows]
 
 
 async def user_profile(store, user_id):

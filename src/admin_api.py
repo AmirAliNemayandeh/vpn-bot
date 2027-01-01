@@ -1,7 +1,12 @@
 """Owner tools behind the Mini App's signed-in API. Callers must already be checked as admins."""
 import base64
 import time
-from discounts import list_codes, save_code, turn_off
+import club
+import reseller
+import ratings
+from user_names import fill_missing
+from discounts import list_codes, save_code, set_active
+from wallet import referral_link
 from broadcast import create_broadcast, deliver, progress, segment_sizes
 from user_profile import gift_wallet, search_users, set_blocked, user_profile
 from html import escape
@@ -13,7 +18,7 @@ from ui_state import leave_input_mode
 
 GIB = 1024 ** 3
 SETTING_NAMES = {"sales_open": "فروش", "trial_on": "اکانت تست", "card_number": "شماره کارت", "card_holder": "نام صاحب کارت",
-                 "notice": "اطلاعیه", "trial_mb": "حجم اکانت تست", "cost_per_gb": "هزینهٔ هر گیگ", "custom_gb_price": "قیمت هر گیگ دلخواه"}
+                 "notice": "اطلاعیه", "trial_mb": "حجم اکانت تست", "cost_per_gb": "هزینهٔ هر گیگ", "custom_gb_price": "قیمت هر گیگ دلخواه", "service_status": "وضعیت سرویس"}
 
 
 async def rows(store, query, *args):
@@ -75,6 +80,7 @@ async def overview(admin_id, store, settings):
             "card_number": settings.card_number,
             "card_holder": settings.card_holder,
             "notice": settings.notice,
+            "service_status": settings.service_status,
             "cost_per_gb": settings.cost_per_gb,
             "custom_gb_price": int(stored.get("custom_gb_price", 6000)),
             "panel": settings.panel is not None,
@@ -179,19 +185,62 @@ async def reply_ticket(admin_id, ticket_id, text, store, telegram, settings):
 async def handle_admin(admin_id, payload, store, telegram, settings):
     op = payload.get("op")
     if op == "overview":
-        return await overview(admin_id, store, settings)
+        result = await overview(admin_id, store, settings)
+        try:
+            result["bot_link"] = (await referral_link(admin_id, telegram, settings)).split("?")[0]
+        except Exception as error:
+            print("bot link failed:", type(error).__name__)
+            result["bot_link"] = None
+        result["rating"] = await ratings.summary(store)
+        if admin_id == settings.admin_id:
+            cfg = await club.config(store)
+            sizes = [0] * (len(cfg["tiers"]) + 1)
+            # Level sizes are for the owner's eyes; a few hundred buyers is the scale here.
+            for row in await rows(store, "SELECT DISTINCT buyer_id FROM orders WHERE status IN "
+                                  "('approved','delivery_started','delivered') LIMIT 500"):
+                total = await club.spent(store, row["buyer_id"])
+                sizes[sum(1 for t in cfg["tiers"] if total >= t["from"])] += 1
+            result["growth"] = dict(cfg, sizes=sizes[1:])
+        return result
+    if op == "growth":
+        if admin_id != settings.admin_id:
+            raise ValueError("owner only")
+        await club.save(store, admin_id, payload.get("settings") or {})
+        await log(store, admin_id, "تغییر تنظیمات باشگاه و خودکارها")
+        return {"ok": True}
     if op == "code_save":
         code = await save_code(store, admin_id, payload)
         await log(store, admin_id, f"کد تخفیف {code}")
-        return {"ok": True}
-    if op == "code_off":
-        await turn_off(store, payload.get("code"))
-        await log(store, admin_id, "خاموش کردن کد تخفیف")
+        return {"ok": True, "code": code}
+    if op == "code_state":
+        await set_active(store, payload.get("code"), payload.get("on") is True)
+        await log(store, admin_id, f"{'روشن' if payload.get('on') is True else 'خاموش'} کردن کد تخفیف")
         return {"ok": True}
     if op == "users":
-        return {"users": await search_users(store, payload.get("term"))}
+        people = await search_users(store, payload.get("term"))
+        await fill_missing(store, telegram, people)
+        return {"users": people}
     if op == "user":
-        return await user_profile(store, payload.get("id"))
+        found = await user_profile(store, payload.get("id"))
+        found["reseller"] = await reseller.percent_of(store, found["id"])
+        found["owner"] = admin_id == settings.admin_id
+        return found
+    if op == "resellers":
+        return {"resellers": await reseller.listing(store), "owner": admin_id == settings.admin_id}
+    if op == "reseller_detail":
+        return await reseller.detail(store, payload.get("id"))
+    if op == "reseller":
+        if admin_id != settings.admin_id:
+            raise ValueError("owner only")
+        user = (await user_profile(store, payload.get("id")))["id"]
+        percent = await reseller.set_percent(store, user, payload.get("percent") or 0)
+        await log(store, admin_id, f"نمایندگی {user}: {percent}٪")
+        try:
+            await telegram.send_message(user, f"🤝 شما نمایندهٔ فروش شدید؛ خرید از کیف پول {percent}٪ تخفیف دارد." if percent
+                                        else "نمایندگی فروش شما غیرفعال شد.", None)
+        except Exception as error:
+            print("reseller notice failed:", type(error).__name__)
+        return {"percent": percent}
     if op == "broadcasts":
         return {"segments": await segment_sizes(store, settings), "recent": await progress(store)}
     if op == "gift":

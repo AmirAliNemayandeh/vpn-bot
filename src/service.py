@@ -32,7 +32,7 @@ from menu import (
 )
 from vault import Vault
 from buyer import buyer_callback, buyer_command, show_orders
-from menu import HELP_TEXT, buyer_order_actions
+from menu import buyer_order_actions
 from support import support_home, support_callback, support_message, unmatched_text
 from admin import admin_callback, admin_command, admin_home, admin_orders_page, admin_tickets_page
 from ui_state import leave_input_mode
@@ -52,8 +52,18 @@ from trial import trial_callback, trial_contact
 from shop_settings import apply_overrides
 from fraud import check_photo
 from delivery_card import send_delivery
+import home
+from user_names import remember
+from account import account_callback
+from reseller import owner_callback, reseller_callback
+from web_admin import panel_command, web_callback
+from addons import addon_callback
+from ratings import rating_callback
+from guides import guide_callback, home_screen
+from gifts import gift_callback, gift_message
 import wallet_renew
-from discounts import code_command
+import discounts
+from discounts import code_callback, code_message
 from user_profile import is_blocked
 from pasarguard import PasarGuardAPI, PasarGuardError
 import re
@@ -74,6 +84,7 @@ class Settings:
     miniapp_url: str | None = None
     sales_open: bool = True
     notice: str = ''
+    service_status: str = 'ok'
 
     @property
     def trial_enabled(self):
@@ -248,7 +259,7 @@ async def fulfill_approved(order_id: str, store, telegram, settings: Settings) -
         await notify_inventory_issue(order_id, store, telegram, settings)
         return
     try:
-        await send_delivery(telegram, order["buyer_id"], order, link)
+        await send_delivery(telegram, order["buyer_id"], order, link, settings.miniapp_url)
     except Exception:
         await notify_inventory_issue(order_id, store, telegram, settings)
         return
@@ -459,13 +470,31 @@ async def process_callback(callback, store, telegram, settings: Settings) -> Non
         return
     if callback.data.startswith('auto:') and await wallet_renew.callback(callback, store, telegram, settings):
         return
+    if await addon_callback(callback, store, telegram, settings):
+        return
+    if await rating_callback(callback, store, telegram, settings):
+        return
+    if await guide_callback(callback, store, telegram):
+        return
+    if await web_callback(callback, store, telegram, settings):
+        return
+    if await owner_callback(callback, store, telegram, settings):
+        return
+    if await reseller_callback(callback, store, telegram, settings):
+        return
+    if await account_callback(callback, store, telegram, settings):
+        return
+    if await gift_callback(callback, store, telegram, settings):
+        return
+    if await code_callback(callback, store, telegram):
+        return
     if await trial_callback(callback,store,telegram,settings):
         return
     if await renewal_callback(callback,store,telegram,settings):
         return
     if await accounting_callback(callback,store,telegram,settings):
         return
-    if await custom_plan_callback(callback,store,telegram):
+    if await custom_plan_callback(callback,store,telegram,settings):
         return
     root_targets = {'menu:home': 'home', 'menu:plans': 'buy', 'menu:mine': 'orders',
                     'menu:help': 'help', 'menu:support': 'support',
@@ -493,6 +522,21 @@ async def process_callback(callback, store, telegram, settings: Settings) -> Non
     if callback.data.startswith("review:"):
         await process_review(callback, store, telegram, settings)
         return
+    if callback.data.startswith('again:'):
+        await telegram.answer_callback(callback.query_id, None, False)
+        order = await store.get_order(callback.data[6:])
+        if not order or order['buyer_id'] != callback.user_id:
+            await render_callback(callback, 'سرویس در دسترس نیست.', BACK_PLANS, telegram)
+            return
+        plan = await store.get_plan(order['plan_id'])
+        if plan is None or plan['category'] == 'custom':
+            await render_callback(callback, 'همان پلن دیگر در فهرست نیست؛ از فروشگاه انتخاب کنید.', BUY_MENU, telegram)
+            return
+        menu = plan_actions(plan['id'], plan['available_count'] > 0 or settings.panel is not None,
+                            plan['category'] if plan['category'] in PLAN_CATEGORIES else 'plans')
+        await render_callback(callback, '🔁 <b>خرید دوباره</b>\n\n' + plan_details(plan)
+                              + await discounts.price_line(store, callback.user_id, plan['price_toman']), menu, telegram)
+        return
     if callback.data.startswith("plan:"):
         plan_id = numeric_suffix(callback.data, "plan:")
         await telegram.answer_callback(callback.query_id, None, False)
@@ -501,7 +545,8 @@ async def process_callback(callback, store, telegram, settings: Settings) -> Non
             await render_callback(callback, "این پلن پیدا نشد یا دیگر فعال نیست.", BACK_PLANS,telegram)
         else:
             category = plan["category"] if plan["category"] in PLAN_CATEGORIES else "plans"
-            await render_callback(callback, plan_details(plan),
+            await render_callback(callback, plan_details(plan)
+                                  + await discounts.price_line(store, callback.user_id, plan['price_toman']),
                                   plan_actions(plan_id, plan["available_count"] > 0, category), telegram)
         return
     await telegram.answer_callback(callback.query_id, "گزینهٔ نامعتبر است.", True)
@@ -555,31 +600,21 @@ ADMIN_SHORTCUTS = {
 }
 
 
-async def home_text(user_id, store, welcome):
-    if welcome:
-        return ('🌌 <b>به AF VPN خوش آمدید</b>\n\n<blockquote>📦 پلن حجمی، نامحدود یا دلخواه\n'
-                '⚡ تحویل لینک اتصال در همین چت\n🎁 ۲۰٪ جایزه از خرید دوستانتان</blockquote>')
-    count = await store.db.prepare(
-        "SELECT COUNT(*) AS n FROM orders WHERE buyer_id=? AND status='delivered'").bind(user_id).first()
-    return ('🏠 <b>منوی اصلی</b>\n\n<blockquote>'
-            f"💎 سرویس‌های شما: <b>{fa(count['n'])}</b>\n"
-            f'👛 کیف پول: <b>{toman(await store.wallet_balance(user_id))}</b></blockquote>')
-
-
 async def show_navigation(user_id, target, store, telegram, settings, welcome=False,source_callback=None):
     if target == 'home':
-        text = await home_text(user_id, store, welcome)
+        notes = []
+        banner = home.BANNERS.get(settings.service_status)
+        if banner:
+            notes.append(banner)
         if settings.notice:
-            text += f'\n\n📣 {escape(settings.notice)}'
+            notes.append(f'📣 {escape(settings.notice)}')
         if not settings.sales_open:
-            text += '\n\n' + CLOSED_TEXT
+            notes.append(CLOSED_TEXT)
         trial = settings.trial_enabled and not await store.has_trial(user_id)
-        menu = with_app(main_menu_for(user_id, settings.admin_ids, trial), settings.miniapp_url)
-        if source_callback:  # A button was tapped, so there is no old keyboard to remove.
-            await telegram.send_message(user_id, text + '\n\n👇 یک بخش را انتخاب کنید.', menu)
-            return
-        await telegram.send_message(user_id, text, REMOVE_KEYBOARD)
-        await telegram.send_message(user_id, '👇 <b>از کجا شروع کنیم؟</b>', menu)
+        text, menu = await home.screen(user_id, store, settings, trial, '\n\n'.join(notes))
+        if not source_callback:  # A typed command may still have an old reply keyboard under it.
+            await telegram.send_message(user_id, '👋', REMOVE_KEYBOARD)
+        await telegram.send_message(user_id, text, menu)
     elif target == 'buy':
         menu = BUY_MENU
         if settings.trial_enabled and not await store.has_trial(user_id):
@@ -601,9 +636,9 @@ async def show_navigation(user_id, target, store, telegram, settings, welcome=Fa
     elif target == 'support':
         await support_home(user_id, store, telegram)
     elif target == 'help':
-        await telegram.send_message(user_id, HELP_TEXT, BACK_MENU)
+        await telegram.send_message(user_id, *home_screen())
     elif target == 'admin':
-        await admin_home(user_id, store, telegram, typed=source_callback is None)
+        await admin_home(user_id, store, telegram, typed=source_callback is None, owner=user_id == settings.admin_id)
     elif target == 'stock':
         await show_stock_menu(user_id, store, telegram)
     elif target in ('review', 'waiting', 'issues'):
@@ -656,11 +691,11 @@ async def process_shortcut(update, message: dict, store, telegram, settings: Set
 BLOCKED_TEXT = 'دسترسی شما به فروشگاه بسته شده است. برای پیگیری با پشتیبانی تماس بگیرید.'
 SHOP_TEXT = ('🛍 <b>فروشگاه اشتراک</b>\n\n<blockquote>📦 <b>حجمی</b>: حجم مشخص، یک‌ماهه\n'
              '♾️ <b>نامحدود</b>: بدون سقف حجم، یک‌ماهه\n'
-             '🛠 <b>دلخواه</b>: حجم و مدت را خودتان انتخاب می‌کنید</blockquote>\n\n🎟 کد تخفیف دارید؟ پیش از خرید بفرستید: <code>/code CODE</code>\n\n👇 کدام برای شما مناسب است؟')
+             '🛠 <b>دلخواه</b>: حجم و مدت را خودتان انتخاب می‌کنید</blockquote>\n\n👇 کدام برای شما مناسب است؟')
 PLAN_NOTES = {'volume': 'یک‌ماهه؛ زمان از اولین اتصال حساب می‌شود.\n\n👇 چند گیگ می‌خواهید؟',
               'unlimited': 'یک‌ماهه؛ زمان از اولین اتصال حساب می‌شود.\n\n👇 چند نفر استفاده می‌کنند؟'}
 CLOSED_TEXT = '⏸ فروش موقتاً بسته است. سرویس‌های فعلی شما کار می‌کنند؛ کمی بعد دوباره سر بزنید.'
-SALE_PREFIXES = ('order:create:', 'order:wallet:', 'renew:create:', 'custom:card:', 'custom:wallet:', 'wallet:add')
+SALE_PREFIXES = ('order:create:', 'order:wallet:', 'renew:create:', 'custom:card:', 'custom:wallet:', 'wallet:add', 'buy:ok:', 'again:')
 
 
 async def process_update(update, store, telegram, settings: Settings) -> bool:
@@ -671,6 +706,8 @@ async def process_update(update, store, telegram, settings: Settings) -> bool:
         if pressed is not None:
             await telegram.answer_callback(pressed.query_id, BLOCKED_TEXT, True)
         return True
+    if sender is not None:
+        await remember(store, (update.get('callback_query') or update.get('message') or {}).get('from'))
     if not settings.clean_chat:
         handled = await handle_update(update, store, telegram, settings)
         if private_message(update):
@@ -728,7 +765,12 @@ async def handle_update(update, store, telegram, settings: Settings) -> bool:
         return True
     if await trial_contact(message, store, telegram, settings):
         return True
-    if await code_command(message, store, telegram):
+    if await gift_message(message, store, telegram, settings):
+        return True
+    if await code_message(message, store, telegram):
+        return True
+    if text == '/panel' and user_id == settings.admin_id:
+        await panel_command(user_id, store, telegram, settings)
         return True
     if await process_shortcut(update, message, store, telegram, settings):
         return True

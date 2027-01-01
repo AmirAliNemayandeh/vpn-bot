@@ -1,4 +1,5 @@
 """Private buyer history and cancellation, never containing service credentials."""
+from menu import connect_url
 from menu import BACK_MENU, buyer_orders_menu, buyer_order_actions, button, order_summary, copy_button
 from order_names import order_ref,order_label
 from html import escape
@@ -64,6 +65,9 @@ async def show_config(user_id,order_id,store,telegram,settings):
     client_id=client_uuid_from_link(link)
     identity=f'شناسه کلاینت (UUID): <code>{client_id}</code>\n' if client_id else ''
     rows=[[dict(copy_button('📋 کپی لینک',link),style='success')]] if len(link)<=256 else []
+    connect=connect_url(settings.miniapp_url,link)
+    if connect:
+        rows.insert(0,[{'text':'⚡ اتصال با یک لمس','url':connect}])
     rows.append([button('📖 راهنمای اتصال','menu:help'),button('↩️ سرویس',f'ord:{order["id"]}')])
     await telegram.send_message(user_id,f'🔗 <b>لینک اتصال {escape(order_label(order))}</b>\n{identity}\n<code>{escape(link)}</code>\n\n'
                                 'این لینک مخصوص شماست؛ آن را به دیگران ندهید.',{'inline_keyboard':rows})
