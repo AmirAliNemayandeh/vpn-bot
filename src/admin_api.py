@@ -194,13 +194,7 @@ async def handle_admin(admin_id, payload, store, telegram, settings):
         result["rating"] = await ratings.summary(store)
         if admin_id == settings.admin_id:
             cfg = await club.config(store)
-            sizes = [0] * (len(cfg["tiers"]) + 1)
-            # Level sizes are for the owner's eyes; a few hundred buyers is the scale here.
-            for row in await rows(store, "SELECT DISTINCT buyer_id FROM orders WHERE status IN "
-                                  "('approved','delivery_started','delivered') LIMIT 500"):
-                total = await club.spent(store, row["buyer_id"])
-                sizes[sum(1 for t in cfg["tiers"] if total >= t["from"])] += 1
-            result["growth"] = dict(cfg, sizes=sizes[1:])
+            result["growth"] = dict(cfg, sizes=await club.level_sizes(store, cfg["tiers"]))
         return result
     if op == "growth":
         if admin_id != settings.admin_id:

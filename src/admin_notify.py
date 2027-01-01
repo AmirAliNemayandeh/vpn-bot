@@ -1,4 +1,5 @@
 """Send each administrative event once per configured administrator."""
+import web_push
 
 
 async def notify_admins(event_key, store, telegram, settings, text, markup=None, photo=None):
@@ -20,6 +21,11 @@ async def notify_admins(event_key, store, telegram, settings, text, markup=None,
                 complete = False
             else:
                 await store.finish_admin_notification(event_key, admin_id, True)
+            if admin_id == settings.admin_id:  # Once, because the claim above was won once.
+                try:
+                    await web_push.event(event_key, store, settings)
+                except Exception as error:
+                    print('push failed:', type(error).__name__)
         except Exception:
             # Other admins still get their notifications. Dashboard is the fallback.
             complete = False

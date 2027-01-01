@@ -141,7 +141,7 @@ async def serve_http(reader, writer, store, telegram, settings, token):
                 print("mini app request failed:", type(error).__name__)
                 result = 503, "application/json", '{"error":"unavailable"}'
         status, kind, text = result or (404, "text/plain", "Not Found")
-        content = text.encode("utf-8")
+        content = text if isinstance(text, bytes) else text.encode("utf-8")
         writer.write((f"HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {len(content)}\r\n"
                       + "".join(f"{name}: {value}\r\n" for name, value in
                                 (CONNECT_HEADERS if path == "/connect" else PANEL_HEADERS if path.startswith("/panel") else HEADERS).items()) +

@@ -66,6 +66,23 @@ async def save(store, admin_id, data):
     return current
 
 
+async def level_sizes(store, tiers):
+    """How many buyers stand at each level, in one query however many buyers there are."""
+    result = await store.db.prepare(
+        "WITH paid(user,amount) AS ("
+        "SELECT buyer_id,amount_toman FROM orders WHERE status IN ('approved','delivery_started','delivered') "
+        "AND id NOT IN (SELECT order_id FROM gifts WHERE to_user IS NOT NULL) "
+        "UNION ALL SELECT g.from_user,o.amount_toman FROM gifts g JOIN orders o ON o.id=g.order_id WHERE g.to_user IS NOT NULL "
+        "UNION ALL SELECT buyer_id,amount_toman FROM renewals WHERE status IN ('payment_verified','completed') "
+        "UNION ALL SELECT user_id,amount_toman FROM volume_addons WHERE status='done') "
+        "SELECT SUM(amount) AS total FROM paid GROUP BY user"
+    ).bind().run()
+    sizes = [0] * (len(tiers) + 1)
+    for row in result.results:
+        sizes[sum(1 for t in tiers if row['total'] >= t['from'])] += 1
+    return sizes[1:]
+
+
 async def spent(store, user_id):
     row = await store.db.prepare(SPENT).bind(user_id, user_id, user_id, user_id).first()
     return row['total']

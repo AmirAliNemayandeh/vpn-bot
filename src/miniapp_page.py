@@ -643,8 +643,9 @@ function services() {
   const out = [...notices(), shortcuts()];
   if (data.waiting.length) out.push(add(el('section', 'list'), ...data.waiting.map(waitingRow)),
     add(el('div', 'actions'), btn('پیگیری سفارش در چت', () => chat('mine'))), el('h2', '', data.services.length ? 'سرویس‌های شما' : ''));
+  if (data.test) out.push(add(el('section', 'card trial'), icon('bolt'), add(el('div', 'grow'), el('div', 'strong clip', data.test), el('div', 'muted', 'اکانت تست: مصرف، لینک، نام و تمدید')), btn('مدیریت', () => chat('mytrial'))));
   if (data.services.length) out.push(add(el('div', 'stack'), ...data.services.map(serviceCard)));
-  else out.push(empty('card', 'هنوز سرویس فعالی ندارید', data.waiting.length ? 'بعد از تأیید پرداخت، سرویس همین‌جا ظاهر می‌شود.' : 'یک پلن انتخاب کنید؛ لینک اتصال بعد از تأیید پرداخت می‌رسد.',
+  else if (!data.test) out.push(empty('card', 'هنوز سرویس فعالی ندارید', data.waiting.length ? 'بعد از تأیید پرداخت، سرویس همین‌جا ظاهر می‌شود.' : 'یک پلن انتخاب کنید؛ لینک اتصال بعد از تأیید پرداخت می‌رسد.',
     btn('دیدن پلن‌ها', () => go('shop'), 'main'), data.trial && btn('اکانت تست رایگان', () => chat('trial'))));
   return out;
 }

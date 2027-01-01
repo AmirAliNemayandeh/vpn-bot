@@ -52,11 +52,13 @@ from trial import trial_callback, trial_contact
 from shop_settings import apply_overrides
 from fraud import check_photo
 from delivery_card import send_delivery
+import hashlib
+import trial_service
 import home
 from user_names import remember
 from account import account_callback
 from reseller import owner_callback, reseller_callback
-from web_admin import panel_command, web_callback
+from web_admin import panel_command, password_typed, web_callback
 from addons import addon_callback
 from ratings import rating_callback
 from guides import guide_callback, home_screen
@@ -85,6 +87,8 @@ class Settings:
     sales_open: bool = True
     notice: str = ''
     service_status: str = 'ok'
+    fetcher: object = None
+    panel_pepper: str = ''
 
     @property
     def trial_enabled(self):
@@ -113,7 +117,8 @@ def settings_from_env(env, vault_backend=None, fetcher=None) -> Settings:
                     int(str(getattr(env, "COST_PER_GB", "") or 2000)),
                     str(getattr(env, "CLEAN_CHAT", "1")) != "0",
                     int(str(getattr(env, "TRIAL_MB", "") or 200)),
-                    miniapp_url_from_env(env))
+                    miniapp_url_from_env(env), fetcher=fetcher,
+                    panel_pepper=hashlib.sha256(b'panel:' + str(env.INVENTORY_MASTER_KEY).encode()).hexdigest())
 
 
 def miniapp_url_from_env(env):
@@ -137,21 +142,27 @@ async def provision_order(order_id, store, settings):
             or order["fulfillment_status"] not in ("none", "awaiting_inventory")):
         return None
     try:
-        for username in panel_usernames(order):
-            try:
-                user = await settings.panel.create_user(
-                    username, order["volume_gb"], order["duration_days"], bool(order["unlimited"]), order_id)
-                break
-            except PasarGuardError as error:
-                if error.code != "name_taken":
-                    raise
+        renewed = await trial_service.upgrade(order, store, settings)
+        if renewed:
+            username, user = renewed
         else:
-            raise PasarGuardError("name_taken")
+            for username in panel_usernames(order):
+                try:
+                    user = await settings.panel.create_user(
+                        username, order["volume_gb"], order["duration_days"], bool(order["unlimited"]), order_id)
+                    break
+                except PasarGuardError as error:
+                    if error.code != "name_taken":
+                        raise
+            else:
+                raise PasarGuardError("name_taken")
         item_id = uuid4().hex
         sealed = await settings.vault.seal(user.subscription_url, item_id, order["plan_id"])
         if not await store.attach_panel_link(order_id, username, item_id, sealed,
                                              order["reviewed_by"] or settings.admin_id):
             return None
+        if renewed:
+            await trial_service.keep_name(order_id, store)
     except Exception:
         await store.mark_panel_waiting(order_id)
         return None
@@ -478,6 +489,8 @@ async def process_callback(callback, store, telegram, settings: Settings) -> Non
         return
     if await web_callback(callback, store, telegram, settings):
         return
+    if await trial_service.callback(callback, store, telegram, settings):
+        return
     if await owner_callback(callback, store, telegram, settings):
         return
     if await reseller_callback(callback, store, telegram, settings):
@@ -738,6 +751,10 @@ async def handle_update(update, store, telegram, settings: Settings) -> bool:
     message = private_message(update)
     if message is None:
         return False
+    if await password_typed(message, store, telegram, settings):
+        return True
+    if await trial_service.name_typed(message, store, telegram, settings):
+        return True
     text = message.get("text")
     user_id = message['from']['id']
     message_id=message.get('message_id')

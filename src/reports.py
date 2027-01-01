@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from menu import fa, toman
+import web_push
 
 TEHRAN = timezone(timedelta(hours=3, minutes=30))
 REPORT_HOUR = 23
@@ -10,7 +11,7 @@ BACKUP_ROWS = 5000
 # Sales records only; half-typed input states are not worth restoring.
 BACKUP_TABLES = ('users', 'plans', 'orders', 'renewals', 'wallet_accounts', 'wallet_transactions', 'wallet_topups',
                  'wallet_gifts', 'accounting_entries', 'panel_clients', 'trial_accounts', 'inventory_items',
-                 'volume_addons', 'resellers', 'revocations', 'ratings', 'support_tickets', 'support_messages', 'app_settings', 'admin_log', 'blocked_users')
+                 'volume_addons', 'resellers', 'revocations', 'crm_notes', 'incidents', 'ratings', 'support_tickets', 'support_messages', 'app_settings', 'admin_log', 'blocked_users')
 
 
 async def claim(store, job, day):
@@ -57,12 +58,35 @@ def _plain(value):
     return bytes(value).hex()
 
 
+async def push_summary(store, settings, local):
+    """The day in one line on the owner's lock screen; the full report is in Telegram."""
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    row = await store.db.prepare(
+        "SELECT (SELECT COUNT(*) FROM orders WHERE status IN ('approved','delivery_started','delivered') AND created_at>=?) AS n,"
+        "(SELECT COALESCE(SUM(amount_toman),0) FROM orders WHERE status IN ('approved','delivery_started','delivered') AND created_at>=?) AS total,"
+        "(SELECT COUNT(*) FROM orders WHERE status='pending_review')+(SELECT COUNT(*) FROM wallet_topups WHERE status='pending_review')"
+        "+(SELECT COUNT(*) FROM renewals WHERE status='pending_review') AS waiting,"
+        "(SELECT COUNT(*) FROM support_tickets WHERE status='open') AS tickets,"
+        "(SELECT COUNT(*) FROM crm_notes WHERE follow_up<=date('now','+1 day')) AS followups"
+    ).bind(*[midnight.strftime('%Y-%m-%d %H:%M:%S')] * 2).first()
+    body = f"{row['n']} فروش · {row['total']:,} تومان"
+    if row['waiting'] or row['tickets']:
+        body += f"\nمانده: {row['waiting']} رسید، {row['tickets']} تیکت"
+    if row['followups']:
+        body += f"\nپیگیری: {row['followups']} مشتری"
+    await web_push.send(store, settings, '🌙 خلاصهٔ امروز', body, 'dash')
+
+
 async def nightly(store, telegram, settings, now=None):
     now = now or datetime.now(timezone.utc)
     local = now.astimezone(TEHRAN)
     if local.hour < REPORT_HOUR or not await claim(store, 'nightly', local.date().isoformat()):
         return False
     text = await report_text(store, settings, now)
+    try:
+        await push_summary(store, settings, local)
+    except Exception as error:
+        print('nightly push failed:', type(error).__name__)
     backup = await backup_json(store, now)
     for admin_id in settings.admin_ids:
         try:

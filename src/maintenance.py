@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 from html import escape
 
+import offers
 from menu import button
 from order_names import order_label, order_ref
 from shop_settings import apply_overrides
@@ -46,6 +47,7 @@ async def run_maintenance(store, telegram, settings):
         try:
             user = await settings.panel.get_user(client['username'])
             await store.save_panel_usage(client['order_id'], user.used_bytes)
+            await offers.save_state(store, client['order_id'], user)
             found = warning(user)
             if not found:
                 continue

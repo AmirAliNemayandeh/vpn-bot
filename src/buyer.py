@@ -1,5 +1,6 @@
 """Private buyer history and cancellation, never containing service credentials."""
 from menu import connect_url
+import trial_service
 from menu import BACK_MENU, buyer_orders_menu, buyer_order_actions, button, order_summary, copy_button
 from order_names import order_ref,order_label
 from html import escape
@@ -16,7 +17,8 @@ def valid_page(value):
 
 
 async def show_orders(user_id, page, store, telegram):
-    text, markup = buyer_orders_menu(await store.buyer_orders(user_id, page), page)
+    text, markup = buyer_orders_menu(await store.buyer_orders(user_id, page), page,
+                                     await trial_service.find(store, user_id) if page == 0 else None)
     await telegram.send_message(user_id, text, markup)
 
 

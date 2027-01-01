@@ -17,6 +17,9 @@ from miniapp import handle_miniapp
 from connect_page import HEADERS as CONNECT_HEADERS
 from miniapp_page import HEADERS
 from web_page import HEADERS as PANEL_HEADERS
+import web_push
+import bank
+from health import run_health
 
 
 class Telegram(TelegramAPI):
@@ -24,9 +27,12 @@ class Telegram(TelegramAPI):
         super().__init__(token, fetch)
 
 
-async def handle_scheduled(env):
+async def handle_scheduled(env, cron=''):
     settings = settings_from_env(env, fetcher=fetch)
     store, telegram = Store(env.DB), Telegram(str(env.TELEGRAM_BOT_TOKEN))
+    if cron.startswith('*/5 '):  # The short cycle only watches the server.
+        await run_health(store, telegram, settings)
+        return
     await run_growth(store, telegram, settings)
     await run_maintenance(store, telegram, settings)
 
@@ -34,6 +40,10 @@ async def handle_scheduled(env):
 async def handle_request(request, env):
     path = urlparse(request.url).path
     panel = path == '/panel' or path.startswith('/panel/')
+    if path == '/bank/sms' and request.method == 'POST':
+        status, answer = await bank.receive(request.headers.get('X-Bank-Key'), await request.text(), Store(env.DB),
+                                            Telegram(str(env.TELEGRAM_BOT_TOKEN)), settings_from_env(env, fetcher=fetch))
+        return Response.json(answer, status=status)
     if panel or path in ('/app', '/connect') or path.startswith('/app/api/'):
         try:
             token = str(env.TELEGRAM_BOT_TOKEN)
@@ -81,12 +91,21 @@ async def handle_request(request, env):
                           "purchase_submissions", "receipt_inputs", "receipt_uploads", "stock_uploads",
                           "wallet_accounts", "wallet_transactions", "wallet_topups", "wallet_amount_inputs",
                           "accounting_entries", "accounting_inputs", "panel_clients",
-                          "chat_screens", "usage_alerts", "renewal_targets", "trial_accounts", "app_settings", "admin_log", "receipt_photos", "job_runs", "reminders_sent", "broadcasts", "broadcast_queue", "wallet_gifts", "blocked_users", "discount_codes", "user_discounts", "order_discounts", "trial_phones", "auto_renew", "discount_tries", "code_owners", "gifts", "weekly_reports", "user_names", "volume_addons", "resellers", "panel_tokens", "revocations", "ratings",
+                          "chat_screens", "usage_alerts", "renewal_targets", "trial_accounts", "app_settings", "admin_log", "receipt_photos", "job_runs", "reminders_sent", "broadcasts", "broadcast_queue", "wallet_gifts", "blocked_users", "discount_codes", "user_discounts", "order_discounts", "trial_phones", "auto_renew", "discount_tries", "code_owners", "gifts", "weekly_reports", "user_names", "volume_addons", "resellers", "panel_tokens", "revocations", "push_subscriptions", "panel_keys", "push_notes", "panel_password", "panel_attempts", "crm_notes", "health_state", "health_checks", "incidents", "bank_config", "bank_deposits", "ratings",
                           "wallet_receipt_inputs", "renewals", "renewal_receipt_inputs", "payment_receipt_history"):
                 await env.DB.prepare(f"SELECT 1 FROM {table} LIMIT 1").run()
         except Exception:
             return Response.json({"status": "unavailable"}, status=503)
-        return Response.json({"status": "ok"})
+        # Notification signing exists only on the real runtime, so it checks itself there.
+        try:
+            signer = web_push.WorkerECDSA()
+            push = len(await signer.sign(await signer.generate(), b"health")) == 64
+        except Exception as error:
+            print("push signing unavailable:", type(error).__name__, error)
+            push = False
+        seen = await Store(env.DB).db.prepare(
+            "SELECT checked_at>datetime('now','-15 minutes') AS fresh FROM health_state WHERE id=1").bind().first()
+        return Response.json({"status": "ok", "push": push, "monitor": bool(seen and seen["fresh"])})
 
     if path != "/webhook":
         return Response("Not Found", status=404)

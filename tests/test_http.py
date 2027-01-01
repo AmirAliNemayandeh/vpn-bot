@@ -84,7 +84,7 @@ def environment():
 async def test_health_and_webhook_header_before_body(app):
     worker, calls = app
     env = environment()
-    assert (await worker.handle_request(FakeRequest("/health"), env)).body == {"status": "ok"}
+    assert (await worker.handle_request(FakeRequest("/health"), env)).body == {"status": "ok", "push": False, "monitor": False}
     request = FakeRequest("/webhook", "POST", "wrong", message("/start"))
     assert (await worker.handle_request(request, env)).status == 403
     assert not request.read and not calls

@@ -7,6 +7,7 @@ import hmac
 import json
 import secrets
 import time
+import trial_service
 from hashlib import sha256
 from urllib.parse import parse_qsl
 from uuid import uuid4
@@ -121,9 +122,11 @@ async def _data(user_id, store, telegram, settings):
     for item in services:
         item['connect'] = connect_url(settings.miniapp_url, item['link']) if item['link'] else None
     growth = await club.config(store)
+    test = await trial_service.find(store, user_id)
     plans = [{'id': p['id'], 'name': p['name'], 'price': p['price_toman'], 'days': p['duration_days'],
               'volume': p['volume_gb'], 'category': p['category']} for p in await store.list_plans()]
     return {'services': services, 'waiting': waiting, 'plans': plans,
+            'test': trial_service.label(test) if test else None,
             'trial': settings.trial_enabled and not await store.has_trial(user_id),
             'card': {'number': settings.card_number, 'holder': settings.card_holder},
             'wallet': await store.wallet_balance(user_id),
@@ -159,6 +162,8 @@ def _chat_action(payload):
         return f'renew:ask:{target}'
     if kind == 'trial':
         return 'trial:get'
+    if kind == 'mytrial':
+        return 'tr:show'
     if kind in ('support', 'wallet', 'mine'):
         return f'menu:{kind}'
     return None

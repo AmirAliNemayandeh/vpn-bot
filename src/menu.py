@@ -263,11 +263,12 @@ def page_buttons(prefix: str, page: int, more: bool) -> list:
     return [nav] if nav else []
 
 
-def buyer_orders_menu(orders: list, page: int) -> tuple:
+def buyer_orders_menu(orders: list, page: int, trial=None) -> tuple:
     shown = orders[:5]
     text = "💎 <b>سرویس‌های من</b>" + (f" · صفحهٔ {fa(page + 1)}" if page else "") + "\n\n" + (
         "برای دیدن مصرف، لینک اتصال یا تمدید، سرویس را انتخاب کنید.\n\n🟢 تحویل‌شده   🕓 در انتظار   ✖️ لغو یا رد شده"
-        if shown else "هنوز سرویسی ندارید. یک پلن انتخاب کنید تا همین‌جا اضافه شود."
+        if shown else "برای دیدن یا تمدید اکانت تست، آن را انتخاب کنید." if trial
+        else "هنوز سرویسی ندارید. یک پلن انتخاب کنید تا همین‌جا اضافه شود."
     )
     def mark(row):
         if row.get("cancelled_at"):
@@ -275,6 +276,8 @@ def buyer_orders_menu(orders: list, page: int) -> tuple:
         return {"delivered": "🟢 ", "rejected": "✖️ "}.get(row.get("status"), "🕓 ")
 
     rows = [[button(f"{mark(row)}{order_label(row)[:25]} · {order_ref(row)}", f"ord:{row['id']}")] for row in shown]
+    if trial:
+        rows.append([button(f"🧪 {(trial['name'] or 'اکانت تست')[:32]}", "tr:show")])
     rows += page_buttons("mine", page, len(orders) > 5)
     if not shown:
         rows.append([button("⚡ خرید اشتراک", "menu:plans", "primary")])

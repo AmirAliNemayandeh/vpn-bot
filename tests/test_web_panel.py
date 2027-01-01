@@ -1,9 +1,21 @@
 import asyncio
+import base64
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature, encode_dss_signature
+
+import club
+import web_push
+from datetime import datetime
+
+from reports import TEHRAN, push_summary
+from admin_notify import notify_admins
 from miniapp import handle_miniapp
-from test_accounting_panel import ADMIN
+from test_accounting_panel import ADMIN, press, send
 from test_alerts_renewal_trial import delivered
 from web_page import SCRIPT
 
@@ -18,32 +30,51 @@ async def panel(server, store, tg, settings, path, data=None, session=None):
     return status, json.loads(body)
 
 
+async def set_password(store, tg, settings, password='owner-pass-1'):
+    await press(store, tg, settings, 'web:pass', f'pw{len(tg.messages)}')
+    await send(store, tg, settings, password, 900 + len(tg.messages))
+
+
 async def sign_in(server, store, tg, settings):
-    await panel(server, store, tg, settings, 'request')
-    chat, text, markup = [row for row in tg.messages if 'پنل وب' in row[1]][-1][:3]
-    assert chat == ADMIN
-    key = markup['inline_keyboard'][0][0]['url'].split('#k=')[1]
-    status, reply = await panel(server, store, tg, settings, 'login', {'key': key})
+    await set_password(store, tg, settings)
+    status, reply = await panel(server, store, tg, settings, 'login', {'password': 'owner-pass-1'})
     assert status == 200
-    assert (await panel(server, store, tg, settings, 'login', {'key': key}))[0] == 401  # single use
     return reply['session']
 
 
-def test_only_the_owner_link_signs_in_and_logout_ends_it():
+def test_only_the_password_set_in_the_bot_signs_in():
     async def scenario():
         server, store, tg, settings, order_id, user = await delivered()
-        settings = replace(settings, miniapp_url='https://shop.example/app')
+        settings = replace(settings, miniapp_url='https://shop.example/app', panel_pepper='secret')
+
+        async def login(password):
+            return await panel(server, store, tg, settings, 'login', {'password': password})
         assert (await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}))[0] == 401
         assert (await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}, 'guess'))[0] == 401
-        assert (await panel(server, store, tg, settings, 'login', {'key': 'guess'}))[0] == 401
-        session = await sign_in(server, store, tg, settings)
-        status, reply = await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}, session)
-        assert status == 200 and reply['report']['income'] > 0 and reply['days']
-        await panel(server, store, tg, settings, 'op', {'op': 'logout'}, session)
+        assert (await login(''))[1]['error'] == 'no_password'
+        await send(store, tg, settings, 'nobody-asked-for-this', 500)
+        assert (await login('nobody-asked-for-this'))[1]['error'] == 'no_password'
+        await set_password(store, tg, settings, 'short')
+        assert (await login('short'))[1]['error'] == 'no_password'
+        await send(store, tg, settings, 'رمز-من-۱۲۳۴۵', 501)  # still waiting for a long enough one
+        status, reply = await login('رمز-من-12345')
+        assert status == 200
+        session = reply['session']
+        row = await store.db.prepare('SELECT hash FROM panel_password').bind().first()
+        assert '12345' not in row['hash']
+        assert not any('12345' in str(message) for message in tg.messages)
+        assert (await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}, session))[0] == 200
+        await set_password(store, tg, settings, 'another-pass-2')
         assert (await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}, session))[0] == 401
-        for _ in range(9):
-            await panel(server, store, tg, settings, 'request')
-        assert len([1 for chat, text, *_ in tg.messages if 'ورود به پنل وب' in text]) <= 6
+        assert (await login('رمز-من-12345'))[0] == 401
+        for _ in range(7):
+            await login('wrong-guess')
+        assert (await login('another-pass-2'))[0] == 429
+        await set_password(store, tg, settings, 'third-pass-333')
+        status, reply = await login('third-pass-333')
+        assert status == 200
+        await panel(server, store, tg, settings, 'op', {'op': 'logout'}, reply['session'])
+        assert (await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}, reply['session']))[0] == 401
     run(scenario())
 
 
@@ -107,4 +138,114 @@ def test_wallet_adjustments_exports_and_other_ops():
         assert (await op(op='nope'))[0] == 400
         page = (await handle_miniapp('GET', '/panel', None, b'', store, tg, settings, 'token'))
         assert page[0] == 200 and 'innerHTML' not in SCRIPT
+    run(scenario())
+
+
+class Signer:
+    """Real P-256 signing, so the token the push services receive is checked for real."""
+
+    async def generate(self):
+        key = ec.generate_private_key(ec.SECP256R1())
+        public = key.public_key().public_numbers()
+        return json.dumps({name: web_push.b64(value.to_bytes(32, 'big')) for name, value in
+                           (('d', key.private_numbers().private_value), ('x', public.x), ('y', public.y))})
+
+    async def sign(self, jwk, data):
+        value = int.from_bytes(base64.urlsafe_b64decode(json.loads(jwk)['d'] + '='), 'big')
+        r, s = decode_dss_signature(ec.derive_private_key(value, ec.SECP256R1()).sign(data, ec.ECDSA(hashes.SHA256())))
+        return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+
+
+def test_a_new_receipt_pushes_the_owner_and_carries_nothing(monkeypatch):
+    async def scenario():
+        server, store, tg, settings, order_id, user = await delivered()
+        pushed, answer = [], [201]
+
+        async def fetch(url, **options):
+            pushed.append((url, options))
+            return SimpleNamespace(status=answer[0])
+        monkeypatch.setattr(web_push, 'backend', Signer())
+        settings = replace(settings, miniapp_url='https://shop.example/app', fetcher=fetch)
+        session = await sign_in(server, store, tg, settings)
+
+        async def op(**data):
+            return await panel(server, store, tg, settings, 'op', data, session)
+        endpoint = 'https://web.push.apple.com/secret-device'
+        for bad in ('http://web.push.apple.com/x', 'https://evil.example/x', 'https://fcm.googleapis.com.evil.example/x',
+                    'https://127.0.0.1/x'):
+            assert (await op(op='push_on', endpoint=bad))[0] == 400, bad
+        public = base64.urlsafe_b64decode((await op(op='push_key'))[1]['key'] + '==')
+        assert len(public) == 65 and public[0] == 4
+        assert (await op(op='push_on', endpoint=endpoint))[0] == 200
+
+        order, _ = await store.create_order('E' * 32, 77, 10, 'push') if await store.insert_user(77) is None else (None, None)
+        if order is None:
+            order, _ = await store.create_order('E' * 32, 77, 10, 'push')
+        await store.attach_receipt(77, 55, 'photo')
+        await notify_admins('receipt:' + 'E' * 32 + ':55', store, tg, settings, 'رسید')
+        await notify_admins('receipt:' + 'E' * 32 + ':55', store, tg, settings, 'رسید')
+        assert len(pushed) == 1
+        url, options = pushed[0]
+        assert url == endpoint and 'body' not in options
+        token, key = options['headers']['Authorization'][len('vapid t='):].split(', k=')
+        head, claims, signature = token.split('.')
+        raw = base64.urlsafe_b64decode(signature + '==')
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), base64.urlsafe_b64decode(key + '==')).verify(
+            encode_dss_signature(int.from_bytes(raw[:32], 'big'), int.from_bytes(raw[32:], 'big')),
+            f'{head}.{claims}'.encode(), ec.ECDSA(hashes.SHA256()))
+        assert json.loads(base64.urlsafe_b64decode(claims + '==='))['aud'] == 'https://web.push.apple.com'
+
+        status, note = await panel(server, store, tg, settings, 'peek', {'endpoint': endpoint})
+        assert status == 200 and 'سفارش تازه' in note['title'] and note['url'] == '/panel#open=order:' + 'E' * 32
+        await push_summary(store, settings, datetime.now(TEHRAN))
+        note = (await panel(server, store, tg, settings, 'peek', {'endpoint': endpoint}))[1]
+        assert 'خلاصه' in note['title'] and '1 فروش' in note['body'] and '1 رسید' in note['body'], note
+        pushed.pop()
+        assert (await panel(server, store, tg, settings, 'peek', {'endpoint': endpoint + 'x'}))[0] == 404
+
+        answer[0] = 410
+        assert (await op(op='push_test'))[1]['sent'] == 0
+        assert (await op(op='push_test'))[1]['sent'] == 0 and len(pushed) == 2  # the dead device was dropped
+        assert (await op(op='push_on', endpoint=endpoint))[0] == 200
+        await op(op='logout')
+        assert (await panel(server, store, tg, settings, 'peek', {'endpoint': endpoint}))[0] == 404
+    run(scenario())
+
+
+def test_the_app_files_are_served():
+    async def scenario():
+        server, store, tg, settings, order_id, user = await delivered()
+        for path, start in (('/panel/manifest.webmanifest', '{'), ('/panel/sw.js', '\nself'), ('/panel/icon-180.png', b'\x89PNG')):
+            status, _, body = await handle_miniapp('GET', path, None, b'', store, tg, settings, 'token')
+            assert status == 200 and body.startswith(start), path
+    run(scenario())
+
+
+def test_the_dashboard_costs_the_same_however_many_buyers_there_are():
+    async def scenario():
+        server, store, tg, settings, order_id, user = await delivered()
+        session = await sign_in(server, store, tg, settings)
+
+        async def queries():
+            prepare, count = store.db.prepare, [0]
+
+            def counted(sql):
+                count[0] += 1
+                return prepare(sql)
+            store.db.prepare = counted
+            status, reply = await panel(server, store, tg, settings, 'op', {'op': 'dashboard'}, session)
+            store.db.prepare = prepare
+            assert status == 200
+            return count[0], reply['growth']['sizes']
+
+        few, sizes = await queries()
+        assert sum(sizes) == 0
+        for n in range(60):
+            await store.insert_user(1000 + n)
+            await store.create_order(f'{n + 1:032X}', 1000 + n, 10, f'many{n}')
+        store.db.connection.execute("UPDATE orders SET status='delivered',amount_toman=900000 WHERE buyer_id>=1000")
+        many, sizes = await queries()
+        assert many == few and few < 40, (few, many)
+        cfg = await club.config(store)
+        assert sizes[1] == 60 and await club.spent(store, 1000) == 900000 and cfg['tiers'][1]['from'] <= 900000
     run(scenario())

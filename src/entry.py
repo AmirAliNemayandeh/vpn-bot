@@ -8,4 +8,4 @@ class Default(WorkerEntrypoint):
         return await handle_request(request, self.env)
 
     async def scheduled(self, controller, env=None, ctx=None):
-        await handle_scheduled(self.env)
+        await handle_scheduled(self.env, str(getattr(controller, 'cron', '')))

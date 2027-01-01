@@ -1,8 +1,8 @@
 """A personal, short-lived code for someone who tried the service and did not buy."""
-import secrets
 from datetime import datetime, timezone
 
 import club
+import offers
 from menu import button, fa
 from reports import TEHRAN
 
@@ -28,13 +28,9 @@ async def send_offers(store, telegram, settings, now=None):
                                          ).bind(user_id).run()
         if not claimed.meta.changes:
             continue
-        code, hours, percent = 'GO' + secrets.token_hex(4).upper(), cfg['comeback_valid'], cfg['comeback_percent']
-        await store.db.batch([
-            store.db.prepare("INSERT INTO discount_codes(code,percent,max_uses,expires_at,admin_id) "
-                             "VALUES(?,?,1,datetime('now',?),?)").bind(code, percent, f'+{hours} hours', settings.admin_id),
-            store.db.prepare('INSERT INTO code_owners(code,user_id) VALUES(?,?)').bind(code, user_id),
-            store.db.prepare('INSERT OR IGNORE INTO user_discounts(user_id,code) VALUES(?,?)').bind(user_id, code),
-        ])
+        hours, percent = cfg['comeback_valid'], cfg['comeback_percent']
+        await offers.make_code(store, settings.admin_id, user_id, percent, hours, replace=False)
+        await offers.contacted(store, user_id)
         try:
             await telegram.send_message(user_id,
                 f'🎁 <b>{fa(percent)}٪ تخفیف، فقط برای شما</b>\n\nتا <b>{fa(hours)} ساعت</b> روی اولین خرید خودکار اعمال می‌شود.',

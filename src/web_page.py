@@ -1,10 +1,13 @@
 """The owner's web panel: one self-contained page, data only through textContent."""
 
+import json
+
 HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; "
-                               "font-src https://fonts.gstatic.com; img-src data:; connect-src 'self'; base-uri 'none'; "
+                               "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; "
                                "form-action 'none'; frame-ancestors 'none'",
     'Cache-Control': 'no-store',
+    'Service-Worker-Allowed': '/panel',
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'X-Robots-Tag': 'noindex, nofollow',
@@ -88,7 +91,7 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .panel>header h2{font-size:16px;margin-inline-end:auto}
 .cols{display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr));align-items:stretch}
 .cols>.view{align-content:start}
-.c5{grid-column:span 5}.c7{grid-column:span 7}.c6{grid-column:span 6}.c4{grid-column:span 4}.c8{grid-column:span 8}
+.c12{grid-column:1/-1}.c5{grid-column:span 5}.c7{grid-column:span 7}.c6{grid-column:span 6}.c4{grid-column:span 4}.c8{grid-column:span 8}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .bar .box{flex:1 1 260px;max-width:460px}
 .chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:4px;margin:-4px}
@@ -352,6 +355,16 @@ dialog:is(.drawer,.wide){height:94dvh}
 .menu .pin{position:absolute;top:8px;inset-inline-end:8px;margin:0}
 @media(hover:none){.b:hover{background:var(--panel)}.b.main:hover{background:var(--line)}.b.danger.main:hover{background:var(--stop-fill)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition:none!important}}
+.signin{display:flex;flex-direction:column;gap:10px;width:min(320px,100%);margin:18px auto}.signin .in{text-align:center;font-size:16px}
+.funnel{list-style:none;margin:0;padding:0;display:grid;gap:10px}.funnel li{display:grid;grid-template-columns:72px 1fr 40px;gap:10px;align-items:center}.funnel li>div{height:22px;border-radius:7px;background:var(--sunk);overflow:hidden}.funnel i{display:block;height:100%;border-radius:7px;background:var(--line);transition:width .5s}.funnel li>b{text-align:end}
+.dues{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:12px}.due{background:var(--sunk);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px;border-inline-start:3px solid var(--line)}.due.wait{border-inline-start-color:var(--wait)}.due.stop{border-inline-start-color:var(--stop)}.due header{display:flex;gap:10px;align-items:flex-start}.due .grow{flex:1;min-width:0}.due .meter{margin:2px 0}.due .acts{margin-top:auto;padding-top:4px}
+.deltas{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px}.deltas b{font-size:20px;display:block}.delta{font-size:13px;font-weight:700;color:var(--soft)}.delta.up{color:var(--line)}.delta.down{color:var(--stop)}.pair{display:grid;gap:3px;margin:6px 0}.pair i{display:block;height:7px;border-radius:4px;background:var(--line);min-width:3px}.pair i.old{background:var(--soft);opacity:.4}
+.time-line{list-style:none;margin:0;padding:0}.time-line li{display:flex;gap:12px;align-items:flex-start;padding:8px 0;position:relative}.time-line li:not(:last-child)::before{content:'';position:absolute;inset-inline-start:18px;top:46px;bottom:-6px;width:2px;background:var(--wash)}.time-line .grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.beacon{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:20px;border-radius:18px;background:var(--sunk);margin-bottom:14px}.beacon .grow{flex:1;min-width:160px}.beacon>i{width:18px;height:18px;border-radius:50%;background:var(--soft)}.beacon.ok>i{background:var(--line);animation:beat 2s infinite}.beacon.wait>i{background:var(--wait)}.beacon.stop>i{background:var(--stop);animation:beat 1s infinite}.beacon.stop{background:var(--stop-wash)}
+@keyframes beat{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.beacon>i{animation:none!important}}
+.uptime{display:flex;gap:2px;height:34px;direction:ltr}.uptime i{flex:1;border-radius:3px;background:var(--wash)}.uptime i.ok{background:var(--line)}.uptime i.stop{background:var(--stop)}.acts.between{justify-content:space-between;direction:ltr}
+.steps{margin:0;padding-inline-start:20px;display:grid;gap:8px}
+@media print{.rail,.tabs,.top button,.noprint,.toast{display:none!important}.shell{display:block}body{background:#fff;color:#000}.panel{break-inside:avoid;box-shadow:none}}
 @media(forced-colors:active){.meter i,.cols30 i,.split i,.line .dot,.st::before{forced-color-adjust:none}}
 """
 
@@ -433,7 +446,7 @@ async function call(path, body) {
   try { r = await fetch('/panel/api/' + path, {method: 'POST', headers: {'X-Panel-Session': session, 'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}); }
   catch (e) { throw new Error('ارتباط برقرار نشد. اینترنت را بررسی کنید.'); }
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401 && path === 'op') signOut(WHY.unauthorized + ' لینک تازه بگیرید.');
+  if (r.status === 401 && path === 'op') signOut(WHY.unauthorized + ' دوباره وارد شوید.');
   if (!r.ok) throw new Error(data.reason || WHY[data.error] || 'خطای سرور. دوباره امتحان کنید.');
   return data;
 }
@@ -500,9 +513,9 @@ const confirmBox = (title, note, yes, action, danger) => ask(title, [], action, 
 
 /* ---------- shell ---------- */
 const PAGES = {dash: ['home', 'داشبورد', 'امروز'], receipts: ['receipt', 'رسیدها', 'امروز'], tickets: ['chat', 'تیکت‌ها', 'امروز'],
-  orders: ['list', 'سفارش‌ها', 'فروش'], users: ['users', 'کاربران', 'فروش'], plans: ['plan', 'پلن‌ها', 'فروش'], codes: ['code', 'تخفیف‌ها', 'فروش'], resellers: ['partner', 'نمایندگان', 'فروش'],
-  finance: ['money', 'مالی', 'رشد و پول'], send: ['send', 'پیام همگانی', 'رشد و پول'], growth: ['spark', 'باشگاه', 'رشد و پول'],
-  settings: ['gear', 'تنظیمات', 'سیستم'], log: ['log', 'فعالیت‌ها', 'سیستم']};
+  orders: ['list', 'سفارش‌ها', 'فروش'], users: ['users', 'کاربران', 'فروش'], trials: ['bolt', 'تست‌ها', 'فروش'], expiring: ['spark', 'در حال انقضا', 'فروش'], crm: ['users', 'CRM مشتری‌ها', 'فروش'], plans: ['plan', 'پلن‌ها', 'فروش'], codes: ['code', 'تخفیف‌ها', 'فروش'], resellers: ['partner', 'نمایندگان', 'فروش'],
+  finance: ['money', 'مالی', 'رشد و پول'], report: ['log', 'گزارش کامل', 'رشد و پول'], send: ['send', 'پیام همگانی', 'رشد و پول'], growth: ['spark', 'باشگاه', 'رشد و پول'],
+  health: ['bolt', 'وضعیت سرور', 'سیستم'], settings: ['gear', 'تنظیمات', 'سیستم'], log: ['log', 'فعالیت‌ها', 'سیستم']};
 const TABS = ['dash', 'receipts', 'orders', 'tickets'];
 let page = 'dash', over = null, overAt = 0, turn = 0;
 const filters = {status: '', term: '', page: 0, users: ''};
@@ -549,7 +562,7 @@ function mount() {
   theme();
 }
 async function load(key, force) {
-  const full = ['dash', 'finance'].includes(key), light = ['orders', 'users', 'resellers', 'send'].includes(key);
+  const full = ['dash', 'finance'].includes(key), light = ['orders', 'users', 'resellers', 'send', 'report', 'trials', 'expiring', 'crm', 'health'].includes(key);
   if (!force && over && Date.now() - overAt < 30000 && (!full || over.days)) return;
   const wait = op(full ? 'dashboard' : 'overview').then(r => { over = r; overAt = Date.now(); paintNav(); });
   if (light) wait.catch(() => {}); else await wait;
@@ -574,25 +587,66 @@ async function go(key, {push = true, quiet = false, force = false} = {}) {
 }
 const refresh = () => go(page, {push: false, quiet: true, force: true});
 function signOut(message) { session = ''; over = null; localStorage.removeItem('panel'); login(message); }
-function gate(title, text, step, ...rest) {
-  turn++; sweep(true); document.title = 'پنل مدیریت AF VPN';
-  $('#app').replaceChildren(el('main', 'login', el('div', '', el('h1', 'big', title),
-    el('ol', 'line draw', ['درخواست لینک', 'تلگرام شما', 'پنل'].map((t, i) => el('li', {class: i > step ? 'todo' : '', '--i': i}, el('span', 'dot'), t))), el('p', 'soft', text), ...rest)));
-}
 function login(message) {
-  const send = btn('ارسال لینک ورود به تلگرام', async () => {
-    try { await call('request'); gate('لینک در راه است', 'اگر مجاز باشد، لینک تا چند لحظه دیگر در تلگرام مالک است. یک‌بار مصرف است و ۱۰ دقیقه کار می‌کند.', 1, btn('نرسید، دوباره بفرست', () => login(), 'bare')); }
-    catch (e) { toast(e.message, true); }
-  }, 'main', 'send');
-  gate('پنل AF VPN', message || 'ورود فقط از تلگرام مالک فروشگاه است. لینک یک‌بارمصرف برایتان فرستاده می‌شود.', 0, send, el('p', 'soft small', 'یا در بات /panel را بفرستید.'));
+  const user = el('input', {type: 'text', autocomplete: 'username', value: 'owner', hidden: true});
+  const pass = el('input', {type: 'password', class: 'in ltr', autocomplete: 'current-password', 'aria-label': 'رمز پنل', placeholder: 'رمز پنل'});
+  const err = el('p', {class: 'err', role: 'alert'});
+  const enterBtn = el('button', {type: 'submit', class: 'b main'}, 'ورود');
+  const form = el('form', {class: 'signin'}, user, pass, enterBtn, err);
+  form.onsubmit = async e => {
+    e.preventDefault(); if (!pass.value || enterBtn.disabled) return; enterBtn.disabled = true; err.textContent = '';
+    try { session = (await call('login', {password: pass.value})).session; localStorage.setItem('panel', session); await arrive(); }
+    catch (error) { err.textContent = error.message; pass.select(); }
+    finally { enterBtn.disabled = false; }
+  };
+  turn++; sweep(true); document.title = 'پنل مدیریت AF VPN';
+  $('#app').replaceChildren(el('main', 'login', el('div', '', el('h1', 'big', 'پنل AF VPN'), el('p', 'soft', message || 'رمز پنل را وارد کنید.'), form,
+    el('p', 'soft small', 'رمز را در بات با فرستادن /panel تنظیم یا عوض کنید.'))));
+  pass.focus();
 }
-function enter(key) {
-  history.replaceState(null, '', location.pathname);
-  gate('خوش آمدید', 'لینک شما رسید. با زدن دکمه وارد پنل می‌شوید.', 2, btn('ورود به پنل', async () => {
-    try { session = (await call('login', {key})).session; localStorage.setItem('panel', session); }
-    catch (e) { return login('این لینک تمام شده یا استفاده شده است. لینک تازه بگیرید.'); }
-    go('dash');
-  }, 'main'));
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/* ---------- a tapped notification ---------- */
+const openKey = url => new URLSearchParams(new URL(url, location.origin).hash.slice(1)).get('open');
+let pending = openKey(location.href);
+if (pending) history.replaceState(null, '', location.pathname);
+async function arrive() {
+  const target = pending; pending = null;
+  if (!target) return go(hashPage(), {push: false});
+  const [kind, id] = target.split(':'), gone = () => toast('این مورد قبلاً رسیدگی شده است');
+  sweep(true);
+  if (['order', 'topup', 'renewal'].includes(kind)) {
+    await go('receipts', {force: true});
+    const i = (over?.receipts || []).findIndex(x => x.kind === kind && x.id === id);
+    if (i >= 0) review(over.receipts, i); else if (kind === 'order') openOrder(id); else gone();
+  } else if (kind === 'ticket') {
+    await go('tickets', {force: true});
+    const t = (over?.tickets || []).find(x => x.id === id);
+    if (t) openTicket(t); else gone();
+  } else if (kind === 'detail') { await go('orders', {force: true}); openOrder(id); }
+  else await go('dash', {force: true});
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (!e.data?.open) return; pending = openKey(e.data.open) || 'dash'; if (session) arrive(); });
+
+/* ---------- app and notifications ---------- */
+const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/panel/sw.js', {scope: '/panel'}).catch(() => {});
+const keyBytes = key => Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+async function pushOn() {
+  if (await Notification.requestPermission() !== 'granted') return toast('اجازهٔ اعلان داده نشد. از تنظیمات گوشی روشنش کنید.', true);
+  const worker = await navigator.serviceWorker.ready, {key} = await op('push_key');
+  const old = await worker.pushManager.getSubscription(); if (old) await old.unsubscribe();
+  const sub = await worker.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(key)});
+  await op('push_on', {endpoint: sub.endpoint});
+  const {sent} = await op('push_test'); toast(sent ? 'اعلان روشن شد؛ یک اعلان آزمایشی فرستاده شد' : 'ثبت شد، ولی اعلان آزمایشی فرستاده نشد', !sent);
+}
+function appPanel() {
+  const apple = /iPhone|iPad/.test(navigator.userAgent);
+  const help = apple ? 'در Safari همین صفحه را باز کنید، دکمهٔ اشتراک‌گذاری و بعد «Add to Home Screen» را بزنید. اعلان را از داخل آن آیکن روشن کنید.'
+    : 'از منوی مرورگر «Install app» یا «Add to Home screen» را بزنید.';
+  return panel('اپ و اعلان‌ها', null, el('ul', 'rows',
+    installed() ? null : el('li', '', el('div', 'grow', el('b', '', 'نصب روی گوشی'), el('p', 'soft small', help))),
+    el('li', '', el('div', 'grow', el('b', '', 'اعلان سفارش تازه'), el('p', 'soft small', canPush() ? 'رسید تازه، فروش از کیف پول و پیام پشتیبانی' : apple ? 'روی آیفون فقط بعد از نصب روی صفحهٔ اصلی (iOS 16.4 به بالا) کار می‌کند.' : 'این مرورگر اعلان را پشتیبانی نمی‌کند.')),
+      canPush() ? btn(Notification.permission === 'granted' ? 'وصل کردن دوباره' : 'روشن کردن', pushOn, 'sm main') : null)));
 }
 
 /* ---------- shared pieces ---------- */
@@ -674,7 +728,7 @@ function review(items, start, changed) {
   draw();
 }
 const receiptRow = (x, i, all) => el('li', '', el('span', 'badge wait', icon(x.kind === 'topup' ? 'wallet' : x.kind === 'renewal' ? 'refresh' : 'receipt')),
-  el('div', 'grow', el('b', '', who(x.user)), el('p', 'soft small', planName(x.title), x.name ? ` (${x.name})` : '', '، ', ago(x.created_at))), el('span', 'amt', money(x.amount)), el('div', 'acts', btn('بررسی', () => review(all, i), 'main sm')));
+  el('div', 'grow', el('b', '', who(x.user)), el('p', 'soft small', planName(x.title), x.name ? ` (${x.name})` : '', '، ', ago(x.created_at)), paidSeen.has(x.id) ? mark('واریز در پیامک بانک دیده شد', 'ok') : null), el('span', 'amt', money(x.amount)), el('div', 'acts', btn('بررسی', () => review(all, i), 'main sm')));
 const todoRow = t => el('li', '', el('span', 'badge stop', icon('bolt')), el('div', 'grow', el('b', '', t.name || t.title), el('p', 'soft small', `${t.kind === 'delivery' ? 'تحویل' : 'تمدید'} ناتمام، ${who(t.user)}`)),
   el('div', 'acts', t.kind === 'delivery' ? btn('باز کردن', () => openOrder(t.id), 'sm') : btn('تلاش دوباره', async () => { if (await run('renewal_retry', {id: t.id}, 'انجام شد')) refresh(); }, 'sm')));
 const ticketRow = t => el('li', '', el('span', 'badge', icon('chat')), el('div', 'grow', el('b', '', who(t.user)), el('p', 'soft small', (t.last || 'عکس').slice(0, 70))), el('div', 'acts', btn('پاسخ', () => openTicket(t), 'sm')));
@@ -753,7 +807,7 @@ function openUser(id) {
   const again = async () => { refresh(); await fill(); };
   const all = term => { sweep(true); Object.assign(filters, {term: String(term), status: '', page: 0}); return go('orders'); };
   const fill = async () => {
-    let u; try { u = await op('user', {id}); } catch (e) { s.actions(); return s.fill(empty('کاربر باز نشد', e.message, btn('دوباره امتحان کن', fill, 'main', 'refresh'))); }
+    let u, f; try { [u, f] = await Promise.all([op('user', {id}), op('crm_file', {id})]); } catch (e) { s.actions(); return s.fill(empty('کاربر باز نشد', e.message, btn('دوباره امتحان کن', fill, 'main', 'refresh'))); }
     s.title(userName(u));
     s.fill(u.blocked ? el('p', 'note bad', icon('ban'), 'این کاربر مسدود است و نمی‌تواند از بات استفاده کند.') : null,
       el('div', 'head', el('span', 'soft', 'موجودی کیف پول'), el('span', 'big figure', money(u.balance)), el('div', 'acts', copy(u.id), u.username ? copy('@' + u.username) : null)),
@@ -763,7 +817,8 @@ function openUser(id) {
           async () => { if (!await run('block', {id, blocked: !u.blocked}, u.blocked ? 'مسدودی برداشته شد' : 'کاربر مسدود شد')) return false; again(); }, !u.blocked), u.blocked ? '' : 'danger', 'ban')),
       sec('سفارش‌های اخیر', u.orders.length ? [el('ul', 'rows', u.orders.map(o => el('li', '', el('div', 'grow', act(el('button', 'name', o.name), async () => {
           const found = await run('orders', {status: '', term: o.ref, page: 0}); if (!found) return; if (found.orders.length === 1) openOrder(found.orders[0].id); else all(o.ref); }),
-          el('p', 'soft small', money(o.amount), '، ', ago(o.created_at))), tag(o.status)))), el('div', 'more', btn('همهٔ سفارش‌های این کاربر', () => all(id), '', 'list'))] : empty('هنوز سفارشی ندارد')));
+          el('p', 'soft small', money(o.amount), '، ', ago(o.created_at))), tag(o.status)))), el('div', 'more', btn('همهٔ سفارش‌های این کاربر', () => all(id), '', 'list'))] : empty('هنوز سفارشی ندارد')),
+      crmBox(id, f.crm, again), sec('خط زمانی', timeline(f.events)));
     s.actions(btn('پیام', () => messageDialog(id, userName(u)), 'main', 'chat'), btn('تغییر کیف پول', () => ask('تغییر کیف پول', [
         {key: 'way', label: `موجودی الان ${money(u.balance)}`, type: 'choice', value: '1', options: [['1', 'اضافه شود'], ['-1', 'کم شود']]},
         {key: 'amount', label: 'مبلغ (تومان)', type: 'money'}, {key: 'reason', label: 'علت (برای مشتری)', max: 300}], async v => {
@@ -846,6 +901,11 @@ let seen = false;
 const filterGo = status => { Object.assign(filters, {status, term: '', page: 0}); go('orders'); };
 const toman = v => Number(latin(v)) || 0;
 const VIEWS = {
+  trials: () => trialsView(),
+  expiring: () => expiringView(),
+  crm: () => crmView(),
+  health: () => healthView(),
+  report: () => reportView(),
   dash: async () => {
     const o = over, today = o.days.find(d => d.day === new Date().toISOString().slice(0, 10)), talk = o.tickets.filter(t => t.direction !== 'admin');
     const stops = [['بدون رسید', o.extra.unpaid, 'سفارش ثبت کرده‌اند', () => filterGo('awaiting_receipt'), 'idle'], ['منتظر تأیید', o.receipts.length, 'رسید فرستاده‌اند', () => o.receipts.length ? review(o.receipts, 0) : go('receipts'), o.receipts.length ? 'wait' : ''],
@@ -861,7 +921,8 @@ const VIEWS = {
         ['اکانت تست', num(o.counts.trials)], ['امتیاز اتصال', o.rating.count ? `${num(o.rating.average, 1)} از ۵ (${num(o.rating.count)})` : 'بدون نظر'], ['لغو توسط شما', num(o.extra.revoked)]]))];
   },
   receipts: async () => {
-    const t = await op('topups'), rows = over.receipts;
+    const [t, b] = await Promise.all([op('topups'), op('bank')]), rows = over.receipts;
+    paidSeen = new Set(b.seen.map(x => x.id));
     return [panel('منتظر بررسی', null, rows.length ? el('ul', 'rows brk', rows.map(receiptRow)) : empty('رسیدی منتظر نیست', 'رسید تازه همین‌جا و در تلگرام به شما می‌رسد.')),
       panel('شارژهای کیف پول', null, t.topups.length ? list([['کاربر', x => x.buyer, 'main'], ['وضعیت', x => tag(x.status === 'approved' ? 'completed' : x.status), 'state'], ['مبلغ', x => money(x.amount), 'num'], ['زمان', x => ago(x.created_at)],
         ['', x => x.status === 'approved' ? el('div', 'acts', btn('لغو شارژ', () => ask('لغو شارژ', [{key: 'reason', label: 'علت (برای مشتری)', type: 'area', max: 500}], async v => { if (!await run('topup_revoke', {id: x.id, reason: v.reason}, 'شارژ لغو شد')) return false; refresh(); },
@@ -947,7 +1008,7 @@ const VIEWS = {
     const item = (key, title, shown, spec = {}, note) => el('li', '', el('div', 'grow', el('p', 'soft small', title), el('b', '', shown)), btn('تغییر', () => ask(title, [{key: 'value', label: title, value: s[key], ...spec}], async v => { if (!await run('set', {key, value: v.value}, 'ذخیره شد')) return false; refresh(); }, {note}), 'sm'));
     const flip = (key, title, on, more) => sw(key, title, on, next => { confirmBox(title, next ? `${title} روشن شود؟` : `${title} برای مشتری‌ها خاموش شود؟`, next ? 'روشن کردن' : 'خاموش کردن', async () => { if (!await run('set', {key, value: next}, next ? 'روشن شد' : 'خاموش شد')) return false; refresh(); }, !next); }, more);
     const warn = 'پول مشتری‌ها به این کارت می‌رود. با تغییر آن، به همهٔ مدیرها خبر داده می‌شود.';
-    return el('div', 'cols', el('div', 'c6', panel('فروشگاه', null, el('ul', 'rows', flip('sales_open', 'فروش', s.sales_open, s.sales_open ? 'مشتری‌ها می‌توانند بخرند' : 'خرید تازه بسته است'),
+    return el('div', 'cols', el('div', 'c12', appPanel()), el('div', 'c12', await bankPanel()), el('div', 'c6', panel('فروشگاه', null, el('ul', 'rows', flip('sales_open', 'فروش', s.sales_open, s.sales_open ? 'مشتری‌ها می‌توانند بخرند' : 'خرید تازه بسته است'),
         item('service_status', 'وضعیت سرویس (مشتری می‌بیند)', mark(...(states[s.service_status] || states.ok)), {type: 'choice', options: Object.entries(states).map(([k, [t]]) => [k, t])}), item('notice', 'اطلاعیهٔ بالای منو', s.notice || 'ندارد', {type: 'area', max: 300, hint: 'خالی یعنی بدون اطلاعیه'}), item('custom_gb_price', 'قیمت هر گیگ دلخواه', money(s.custom_gb_price), {type: 'money'})))),
       el('div', 'c6 view', panel('دریافت پول', null, el('div', 'cardno', el('span', 'ltr', String(s.card_number || '').replace(/(\d{4})(?=\d)/g, '$1 ')), el('span', '', s.card_holder || '—')),
           el('ul', 'rows', item('card_number', 'شماره کارت', el('span', 'ltr', s.card_number), {type: 'number'}, warn), item('card_holder', 'نام صاحب کارت', s.card_holder || 'ندارد', {max: 100}, warn))),
@@ -970,6 +1031,205 @@ const addCode = () => ask('کد تخفیف تازه', [{key: 'code', label: 'ک�
   const data = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'code' ? x : toman(x)])); data.first_only = v.first_only === '1';
   if (kind === 'fixed') { data.percent = 0; data.cap_toman = 0; } else data.fixed_toman = 0;
   const r = await run('code_save', data); if (!r) return false; toast(`کد ${r.code} ساخته شد`); refresh(); }, {yes: 'ساختن کد'});
+
+/* ---------- test accounts and their follow-up ---------- */
+const STAGE = {new: ['پیگیری نشده', 'idle'], contacted: ['پیام داده‌ام', 'go-on'], interested: ['علاقه‌مند', 'wait'], lost: ['منصرف', 'stop']};
+const trialState = t => t.orders ? ['خرید کرده', 'ok'] : t.unpaid ? ['سفارش پرداخت‌نشده', 'wait'] : t.used > 0 ? ['تست کرده، نخریده', 'go-on'] : ['هنوز وصل نشده', 'idle'];
+const mb = v => v >= 1073741824 ? num(v / 1073741824, 2) + ' گیگ' : num(v / 1048576) + ' مگ';
+const TRIAL_FILTERS = [['', 'همه', () => true], ['hot', 'تست کرده، نخریده', t => !t.orders && t.used > 0], ['cold', 'وصل نشده', t => !t.orders && !t.used],
+  ['unpaid', 'پرداخت‌نشده', t => t.unpaid && !t.orders], ['bought', 'خریدار', t => t.orders > 0]];
+let trialFilter = '';
+async function trialsView() {
+  const all = (await op('trials')).trials, count = f => all.filter(f).length, bought = count(t => t.orders > 0);
+  const table = el('div'), draw = () => {
+    const rows = all.filter(TRIAL_FILTERS.find(f => f[0] === trialFilter)[2]);
+    table.replaceChildren(rows.length ? list([['مشتری', t => t.who, 'main'], ['وضعیت', t => mark(...trialState(t)), 'state'], ['پیگیری', t => mark(...(STAGE[t.stage] || STAGE.new))], ['کد تخفیف', t => offerState(t) ? mark(...offerState(t)) : '—'],
+      ['مصرف تست', t => mb(t.used), 'num'], ['خرید', t => t.orders ? money(t.spent) : '—', 'num'], ['گرفته شده', t => ago(t.created_at)], ['یادداشت', t => t.note.slice(0, 50) || '—', 'extra']], rows, t => openTrial(t))
+      : empty('کسی در این دسته نیست'));
+  };
+  const chips = el('div', 'acts', TRIAL_FILTERS.map(([key, title, f]) => btn(`${title} (${num(count(f))})`, () => { trialFilter = key; chips.querySelectorAll('button').forEach(b => b.classList.toggle('main', b.dataset.k === key)); draw(); }, 'sm' + (key === trialFilter ? ' main' : ''))));
+  [...chips.children].forEach((b, i) => { b.dataset.k = TRIAL_FILTERS[i][0]; });
+  draw();
+  const g = over.growth;
+  const auto = panel('پیگیری خودکار', btn('تنظیم', () => comebackSettings(), 'sm'),
+    el('ul', 'rows', sw('comeback_on', 'ارسال خودکار کد اختصاصی', g.comeback_on, async on => { const r = await run('growth', {settings: {comeback_on: on}}, on ? 'روشن شد' : 'خاموش شد'); if (r) refresh(); return !!r; },
+      `${num(g.comeback_delay)} ساعت بعد از تست، ${num(g.comeback_percent)}٪ تخفیف، مهلت ${num(g.comeback_valid)} ساعت`)));
+  const steps = [['تست گرفته', all.length], ['وصل شده', count(t => t.used > 0)], ['کد گرفته', count(t => t.offer)], ['خریده', bought]];
+  const funnel = panel('قیف فروش', el('b', '', `نرخ تبدیل ${num(all.length ? bought / all.length * 100 : 0)}٪`),
+    el('ol', 'funnel', steps.map(([title, n]) => { const bar = el('i'); bar.style.width = (all.length ? Math.max(3, n / all.length * 100) : 3) + '%'; return el('li', '', el('span', '', title), el('div', '', bar), el('b', '', num(n))); })));
+  return [el('div', 'cols', el('div', 'c6', funnel), el('div', 'c6 view', auto)), panel('تست‌ها', null, chips, table)];
+}
+const comebackSettings = () => ask('تخفیف پیگیری تست', [['comeback_percent', 'درصد تخفیف'], ['comeback_delay', 'چند ساعت بعد از تست'], ['comeback_valid', 'مهلت استفاده (ساعت)']].map(([key, label]) => ({key, label, value: over.growth[key], type: 'number'})),
+  async v => { const r = await run('growth', {settings: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(latin(x))]))}, 'ذخیره شد'); if (r) refresh(); return !!r; });
+const offerState = t => !t.offer ? null : t.offer_used ? ['کد استفاده شد', 'ok'] : new Date(t.offer_until.replace(' ', 'T') + 'Z') > new Date() ? [`کد ${num(t.offer)}٪ فعال`, 'wait'] : ['کد منقضی شد', 'idle'];
+const NOT_SENT = {gone: 'دیگر لازم نیست', blocked: 'مسدود است', recent: 'به‌تازگی فرستاده شده', unreachable: 'پیام نرسید (شاید بات را بسته)', bought: 'خرید کرده است'};
+async function send(name, extra) {
+  const r = await run(name, extra);
+  if (r) toast(r.ok ? 'فرستاده شد' : NOT_SENT[r.why] || 'فرستاده نشد');
+  return r;
+}
+const offerAsk = (title, action, percent, required, note) => ask(title, [{key: 'percent', label: required ? 'درصد تخفیف' : 'درصد تخفیف (۰ یعنی فقط یادآوری)', value: percent, type: 'number'}, {key: 'hours', label: 'مهلت کد (ساعت)', value: 48, type: 'number'}],
+  v => action(Number(latin(v.percent)), Number(latin(v.hours))), {yes: 'فرستادن', note});
+
+/* ---------- services about to end ---------- */
+const ENDING = [['', 'همه', () => true], ['ended', 'قطع شده', s => s.status !== 'active'], ['soon', 'تا ۳ روز', s => s.status === 'active' && s.days != null && s.days <= 3],
+  ['week', 'تا یک هفته', s => s.status === 'active' && s.days != null && s.days > 3 && s.days <= 7], ['volume', 'حجم رو به پایان', s => s.status === 'active' && s.limit_bytes && s.used >= s.limit_bytes * .8]];
+let endingFilter = '';
+const ending = s => s.status === 'limited' ? ['حجم تمام شده', 'stop'] : s.status === 'expired' ? ['زمان تمام شده', 'stop']
+  : s.days != null && s.days <= 3 ? [s.days < 1 ? 'کمتر از یک روز' : `${num(Math.ceil(s.days))} روز مانده`, 'wait'] : s.days != null && s.days <= 7 ? [`${num(Math.ceil(s.days))} روز مانده`, 'go-on'] : ['حجم رو به پایان', 'wait'];
+const nudgedLately = s => s.nudged_at && new Date() - new Date(s.nudged_at.replace(' ', 'T') + 'Z') < 12 * 3600e3;
+async function expiringView() {
+  const r = await op('expiring'), all = r.services, open = all.filter(s => !s.renewing && !nudgedLately(s)), board = el('div');
+  const card = s => {
+    const [text, tone] = ending(s), share = s.limit_bytes ? s.used / s.limit_bytes : 0;
+    return el('article', 'due ' + tone,
+      el('header', '', el('div', 'grow', el('b', '', s.who), el('p', 'soft small', `${s.display_name || planName(s.plan)}، ${money(s.price)}`)), mark(text, tone)),
+      s.limit_bytes ? meter(s.used, s.limit_bytes, share >= 1 ? 'stop' : share >= .8 ? 'wait' : '') : null,
+      el('p', 'soft small', `${mb(s.used)} از ${s.limit_bytes ? mb(s.limit_bytes) : 'نامحدود'}` + (s.nudged_at ? `؛ یادآوری ${ago(s.nudged_at)}` : '')),
+      el('div', 'acts', s.renewing ? mark('تمدید در جریان است', 'ok') : nudgedLately(s) ? mark('یادآوری شد', 'ok') : [
+        btn('یادآوری', async () => { if (await send('nudge', {id: s.id})) refresh(); }, 'sm main', 'send'),
+        btn('با تخفیف', () => offerAsk('یادآوری با تخفیف', async (percent, hours) => { const ok = await send('nudge', {id: s.id, percent, hours}); if (ok) refresh(); return !!ok; }, 10, false), 'sm')],
+        btn('پرونده', () => openUser(s.user), 'sm')));
+  };
+  const draw = () => { const rows = all.filter(ENDING.find(f => f[0] === endingFilter)[2]); board.replaceChildren(rows.length ? el('div', 'dues', rows.map(card)) : empty('چیزی در این دسته نیست', 'سرویس‌هایی که تا یک هفته تمام می‌شوند اینجا می‌آیند.')); };
+  const chips = el('div', 'acts', ENDING.map(([key, title, f]) => { const b = btn(`${title} (${num(all.filter(f).length)})`, () => { endingFilter = key; chips.querySelectorAll('button').forEach(x => x.classList.toggle('main', x === b)); draw(); }, 'sm' + (key === endingFilter ? ' main' : '')); return b; }));
+  const everyone = (percent, hours) => { let sent = 0; return (async () => {
+    for (const s of open.filter(ENDING.find(f => f[0] === endingFilter)[2])) { const done = await run('nudge', {id: s.id, percent, hours}); if (!done) break; if (done.ok) sent++; }
+    toast(`${num(sent)} یادآوری فرستاده شد`); refresh(); return true; })(); };
+  draw();
+  return [panel('فرصت تمدید', open.length ? btn('یادآوری به همهٔ این دسته', () => { const n = open.filter(ENDING.find(f => f[0] === endingFilter)[2]).length; if (!n) return toast('کسی برای یادآوری نیست');
+      offerAsk('یادآوری گروهی', everyone, 0, false, `برای ${num(n)} سرویسِ همین دسته فرستاده می‌شود و برنمی‌گردد.`); }, 'sm', 'send') : null,
+      facts([['سرویس نیازمند تمدید', num(all.length)], ['قطع شده', num(all.filter(ENDING[1][2]).length)], ['درآمد در دسترس', money(all.reduce((t, s) => t + s.price, 0))], ['منتظر یادآوری', num(open.length)]]),
+      !r.connected ? el('p', 'note bad', 'پنل پاسارگاد وصل نیست.') : r.unread ? el('p', 'soft small', `وضعیت ${num(r.unread)} سرویس هنوز از سرور خوانده نشده؛ هر نیم ساعت چند تا کامل می‌شود.`) : null),
+    panel('سرویس‌ها', null, chips, board)];
+}
+function openTrial(t) {
+  const s = sheet('drawer', t.who), live = el('div');
+  const stage = field({label: 'مرحلهٔ پیگیری', type: 'choice', value: t.stage, options: Object.entries(STAGE).map(([k, [label]]) => [k, label])});
+  const note = field({label: 'یادداشت خصوصی شما', type: 'area', max: 1000, value: t.note});
+  s.fill(el('div', 'acts', mark(...trialState(t)), copy(String(t.user))), kv([['نام سرویس', t.service || 'اکانت تست'], ['گرفته شده', date(t.created_at)], ['مصرف', mb(t.used)], ['خرید', t.orders ? `${num(t.orders)} سفارش، ${money(t.spent)}` : 'ندارد'],
+    ['تمدید روی همین لینک', t.renewed ? 'بله' : 'خیر']]), live, stage.node, note.node, el('p', {class: 'err', role: 'alert'}));
+  s.actions(btn('ذخیرهٔ پیگیری', async () => { if (await run('crm_save', {id: t.user, stage: stage.value, note: note.value}, 'ذخیره شد')) { t.stage = stage.value; t.note = note.value; s.dirty = false; s.close(); refresh(); } }, 'main', 'check'),
+    btn('پیام', () => messageDialog(t.user, t.who), '', 'chat'), t.orders ? null : btn('کد تخفیف', () => offerAsk('فرستادن کد اختصاصی', async (percent, hours) => { const r = await send('trial_offer', {id: t.user, percent, hours}); if (r?.ok) { s.close(); refresh(); } return !!r; }, over.growth.comeback_percent, true), '', 'spark'), btn('پروندهٔ مشتری', () => { s.close(); openUser(t.user); }, '', 'users'));
+  op('trial_live', {id: t.user}).then(r => live.replaceChildren(r.live ? sec('وضعیت روی سرور', tag(r.live.status), r.live.limit ? meter(r.live.used, r.live.limit) : null,
+    kv([['مصرف زنده', `${mb(r.live.used)} از ${r.live.limit ? mb(r.live.limit) : 'نامحدود'}`], ['انقضا', r.live.expire ? date(r.live.expire) : 'از اولین اتصال']]), copy(r.link, 'کپی لینک تست')) : el('p', 'soft small', 'وضعیت زنده از سرور نیامد.'))).catch(() => {});
+}
+
+/* ---------- the full report ---------- */
+let range = 30;
+const ranges = [[7, '۷ روز'], [30, '۳۰ روز'], [90, '۹۰ روز'], [3650, 'از ابتدا']];
+async function reportView() {
+  const r = await op('report', {days: range}), s = r.sales, m = r.money, p = r.people, a = r.all_time;
+  const pct = (x, y) => num(y ? x / y * 100 : 0) + '٪', most = Math.max(1, ...r.plans.map(x => x.total));
+  const csv = () => {
+    const lines = [['بخش', 'عنوان', 'مقدار']];
+    for (const [title, data] of [['فروش', s], ['پول', m], ['کاربران', p], ['کل دوره', a]]) for (const [k, v] of Object.entries(data)) lines.push([title, k, v ?? 0]);
+    r.plans.forEach(x => lines.push(['پلن', x.name, x.total])); r.daily.forEach(x => lines.push(['روز', x.day, x.total]));
+    const safe = v => { const t = String(v); return '"' + (/^[=+\-@]/.test(t) && isNaN(t) ? "'" + t : t).replace(/"/g, '""') + '"'; };
+    const link = el('a', {href: URL.createObjectURL(new Blob(['\ufeff' + lines.map(l => l.map(safe).join(',')).join('\r\n')], {type: 'text/csv'})), download: `report-${range}.csv`});
+    link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  const picker = el('div', 'acts noprint', ranges.map(([d, title]) => btn(title, () => { range = d; return refresh(); }, 'sm' + (d === range ? ' main' : ''))), btn('خروجی CSV', csv, 'sm', 'down'), btn('چاپ / PDF', () => print(), 'sm'));
+  return [picker, r.previous ? compare(r) : null,
+    panel('فروش این بازه', null, facts([['فروش سفارش‌ها', money(s.total)], ['تعداد', num(s.orders)], ['میانگین هر سفارش', money(Math.round(s.average))], ['کارت‌به‌کارت', money(s.card)], ['از کیف پول', money(s.wallet)],
+      ['تمدیدها', `${money(m.renewals)} (${num(m.renewal_count)})`], ['شارژ کیف پول', money(m.topups)], ['هزینه‌ها', money(m.expenses)], ['برگشت به مشتری', money(m.refunds)], ['خریدار', num(s.buyers)], ['خریدار قدیمیِ برگشته', `${num(s.returning_buyers)} (${pct(s.returning_buyers, s.buyers)})`]])),
+    panel('سود و زیان (از ابتدا)', null, facts([['درآمد', money(a.income)], ['هزینهٔ ترافیک', money(a.traffic_cost)], ['ترافیک مصرفی', num(a.traffic_gb, 1) + ' گیگ'], ['هزینه‌های دیگر', money(a.expenses)], ['سود خالص', money(a.profit)], ['حاشیهٔ سود', pct(a.profit, a.income)],
+      ['سهم هر شریک', money(a.partner_share)], ['تسویه‌شده', money(a.settled)], ['منتظر تسویه', money(a.pending)], ['تخفیف داده‌شده', money(m.discounts)], ['موجودی کیف پول مشتری‌ها', money(p.wallet_balance)]])),
+    panel('کاربران و پشتیبانی', null, facts([['همهٔ کاربران', num(p.users)], ['تازه در این بازه', num(p.new_users)], ['مشتری (خرید کرده)', `${num(p.customers)} (${pct(p.customers, p.users)})`], ['با دعوت آمده', num(p.invited)], ['نماینده', num(p.resellers)], ['مسدود', num(p.blocked)],
+      ['تست گرفته', num(p.trials)], ['تست را وصل کرده', `${num(p.trials_used)} (${pct(p.trials_used, p.trials)})`], ['تست → خرید', `${num(p.trials_bought)} (${pct(p.trials_bought, p.trials)})`], ['تیکت این بازه', num(p.tickets)], ['تیکت باز', num(p.open_tickets)], ['امتیاز اتصال', p.ratings ? `${num(p.stars, 1)} از ۵ (${num(p.ratings)} نظر)` : '—']])),
+    el('div', 'cols', el('div', 'c6', panel('فروش هر پلن', null, r.plans.length ? el('ul', 'rows', r.plans.map(x => el('li', '', el('div', 'grow', el('b', '', planName(x.name)), el('p', 'soft small', `${num(x.n)} سفارش، ${money(x.total)}`), meter(x.total, most))))) : empty('فروشی در این بازه نیست'))),
+      el('div', 'c6 view', panel('بهترین مشتری‌ها', null, r.top.length ? list([['مشتری', x => x.name, 'main'], ['سفارش', x => num(x.n), 'num'], ['مبلغ', x => money(x.total), 'num']], r.top, x => openUser(x.user)) : empty('خریداری در این بازه نیست')),
+        panel('سفارش‌ها بر اساس وضعیت', null, r.statuses.length ? el('ul', 'rows', r.statuses.map(x => el('li', '', el('span', 'grow', tag(x.status)), el('b', '', num(x.n))))) : empty('سفارشی نیست')))),
+    panel('روز به روز', null, r.daily.length ? list([['روز', x => new Date(x.day).toLocaleDateString('fa-IR'), 'main'], ['تعداد', x => num(x.n), 'num'], ['فروش', x => money(x.total), 'num']], r.daily) : empty('فروشی در این بازه نیست'))];
+}
+
+/* ---------- this range against the one before ---------- */
+function compare(r) {
+  const p = r.previous, items = [['فروش', r.sales.total, p.total, money], ['سفارش', r.sales.orders, p.orders, num], ['خریدار', r.sales.buyers, p.buyers, num], ['کاربر تازه', r.people.new_users, p.new_users, num]];
+  return panel('در برابر بازهٔ قبل', null, el('div', 'deltas', items.map(([title, now, before, show]) => {
+    const change = before ? Math.round((now - before) / before * 100) : null, tone = now > before ? 'up' : now < before ? 'down' : '';
+    const most = Math.max(now, before, 1), bar = (v, cls) => { const i = el('i', cls || ''); i.style.width = v / most * 100 + '%'; return i; };
+    return el('div', '', el('p', 'soft small', title), el('b', '', show(now)), el('span', 'delta ' + tone, change == null ? (now ? 'تازه' : '—') : `${change > 0 ? '▲' : change < 0 ? '▼' : ''} ${num(Math.abs(change))}٪`),
+      el('div', 'pair', bar(now), bar(before, 'old')), el('p', 'soft small', `قبل: ${show(before)}`));
+  })));
+}
+
+/* ---------- a customer's file ---------- */
+let paidSeen = new Set();
+const dayText = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fa-IR') : '—';
+const inDays = n => { const d = new Date(Date.now() + n * 86400e3); return d.toLocaleDateString('en-CA'); };
+function crmBox(id, c, done) {
+  const stage = field({label: 'مرحله', type: 'choice', value: c.stage, options: Object.entries(STAGE).map(([k, [label]]) => [k, label])});
+  const tags = field({label: 'برچسب‌ها (با ویرگول جدا کنید)', value: (c.tags || '').split(',').join('، '), max: 200, quick: ['ویژه', 'همکار', 'پرمصرف']});
+  const note = field({label: 'یادداشت خصوصی شما', type: 'area', max: 1000, value: c.note});
+  let follow = c.follow_up || '';
+  const shown = el('b', '', dayText(follow)), pick = (label, value) => btn(label, () => { follow = value; shown.textContent = dayText(follow); }, 'sm');
+  return sec('پیگیری', stage.node, tags.node, note.node, el('p', 'soft small', 'پیگیری بعدی: ', shown), el('div', 'acts', pick('فردا', inDays(1)), pick('۳ روز دیگر', inDays(3)), pick('هفتهٔ بعد', inDays(7)), pick('بدون تاریخ', '')),
+    el('div', 'acts', btn('ذخیرهٔ پیگیری', async () => { if (await run('crm_save', {id, stage: stage.value, note: note.value, tags: tags.value, follow_up: follow}, 'ذخیره شد')) done(); }, 'main', 'check')));
+}
+const LINE_KIND = {order: ['receipt', 'خرید'], renewal: ['refresh', 'تمدید'], topup: ['wallet', 'کیف پول'], message: ['chat', 'پیام'], revoke: ['ban', 'لغو سفارش'], trial: ['bolt', 'تست'], rating: ['spark', 'امتیاز']};
+const timeline = events => events.length ? el('ol', 'time-line', events.map(e => {
+  const [ic, kind] = LINE_KIND[e.kind] || ['list', e.kind];
+  const title = e.kind === 'message' ? (e.state === 'admin' ? 'پاسخ شما: ' : 'مشتری: ') + (e.title || 'عکس') : e.kind === 'order' ? `${kind} ${planName(e.title)}` : e.kind === 'rating' ? `${kind}: ${num(e.amount)} از ۵` : e.kind === 'revoke' ? `${kind}: ${e.title}` : e.title;
+  return el('li', '', el('span', 'badge', icon(ic)), el('div', 'grow', el('p', '', title), el('p', 'soft small', ago(e.at), e.amount && e.kind !== 'rating' ? '، ' + money(e.amount) : '')), ['order', 'renewal', 'topup'].includes(e.kind) ? tag(e.state) : null);
+})) : empty('هنوز رویدادی نیست');
+
+/* ---------- everyone, for follow-up ---------- */
+const CRM_FILTERS = [['', 'همه', () => true], ['due', 'پیگیری امروز', c => c.due], ['vip', 'خوش‌خرید', c => c.orders >= 3 || c.spent >= 1000000], ['quiet', '۴۵ روز بی‌خبر', c => c.quiet], ['interested', 'علاقه‌مند', c => c.stage === 'interested'], ['none', 'بدون خرید', c => !c.orders]];
+let crmFilter = '', crmTag = '';
+async function crmView() {
+  const all = (await op('crm')).customers, board = el('div'), tags = [...new Set(all.flatMap(c => c.tags ? c.tags.split(',') : []))];
+  const draw = () => {
+    const rows = all.filter(CRM_FILTERS.find(f => f[0] === crmFilter)[2]).filter(c => !crmTag || c.tags.split(',').includes(crmTag));
+    board.replaceChildren(rows.length ? list([['مشتری', c => c.who, 'main'], ['مرحله', c => mark(...(STAGE[c.stage] || STAGE.new)), 'state'], ['پیگیری بعدی', c => c.due ? mark(dayText(c.follow_up), 'wait') : dayText(c.follow_up)], ['خرید', c => num(c.orders), 'num'], ['جمع خرید', c => money(c.spent), 'num'],
+      ['آخرین خرید', c => ago(c.last_order)], ['برچسب', c => c.tags ? c.tags.split(',').join('، ') : '—', 'extra'], ['یادداشت', c => c.note.slice(0, 40) || '—', 'extra']], rows, c => openUser(c.user)) : empty('کسی در این دسته نیست'));
+  };
+  const group = (items, current, set) => { const box = el('div', 'acts', items.map(([key, title]) => { const b = btn(title, () => { set(key); box.querySelectorAll('button').forEach(x => x.classList.toggle('main', x === b)); draw(); }, 'sm' + (key === current ? ' main' : '')); return b; })); return box; };
+  if (!tags.includes(crmTag)) crmTag = '';
+  draw();
+  return [panel('خلاصه', null, facts([['مشتری‌ها', num(all.length)], ['پیگیری امروز', num(all.filter(CRM_FILTERS[1][2]).length)], ['خوش‌خرید', num(all.filter(CRM_FILTERS[2][2]).length)], ['بی‌خبر', num(all.filter(CRM_FILTERS[3][2]).length)]])),
+    panel('مشتری‌ها', null, group(CRM_FILTERS.map(([k, t, f]) => [k, `${t} (${num(all.filter(f).length)})`]), crmFilter, k => crmFilter = k),
+      tags.length ? group([['', 'همهٔ برچسب‌ها'], ...tags.map(t => [t, '#' + t])], crmTag, k => crmTag = k) : null, board)];
+}
+
+/* ---------- the server, live ---------- */
+const nodeState = {connected: ['وصل', 'ok'], connecting: ['در حال اتصال', 'wait'], error: ['خطا', 'stop'], disabled: ['خاموش', 'idle'], limited: ['محدود', 'wait']};
+const incidentName = key => key === 'panel' ? 'پنل سرور' : 'نود ' + key.slice(5);
+const lasted = (a, b) => { const m = Math.max(1, Math.round(((b ? when(b) : new Date()) - when(a)) / 60000)); return m < 60 ? `${num(m)} دقیقه` : `${num(m / 60, 1)} ساعت`; };
+let healthTimer = null;
+async function healthView(given) {
+  const r = given || await op('health'), s = r.state, fresh = s && Date.now() - when(s.checked_at) < 15 * 60000;
+  const open = r.incidents.filter(i => !i.ended_at);
+  clearTimeout(healthTimer); healthTimer = setTimeout(() => { if (page === 'health' && !document.hidden && !$('dialog[open]')) refresh(); }, 60000);
+  const tone = !s || !fresh ? 'idle' : !s.ok ? 'stop' : open.length ? 'wait' : 'ok';
+  const title = !r.connected ? 'پنل وصل نیست' : !s ? 'هنوز چک نشده' : !fresh ? 'اطلاعات قدیمی است' : !s.ok ? s.reason : open.length ? 'بخشی از سرور قطع است' : 'همه چیز وصل است';
+  const bars = el('div', 'uptime', Array.from({length: 48}, (_, n) => { const b = r.bars.find(x => x.slot === 47 - n), i = el('i', !b ? '' : b.ok ? 'ok' : 'stop'); i.title = !b ? 'بدون داده' : `${b.ok ? 'وصل' : 'قطعی'}، ${num(b.ms)} میلی‌ثانیه`; return i; }));
+  const sys = s?.system || {}, gb = v => num(v / 1073741824, 1) + ' گیگ';
+  const figures = [['پاسخ پنل', s ? num(s.ms) + ' میلی‌ثانیه' : '—'], ['کاربر آنلاین', sys.online_users], ['کاربر فعال', sys.active_users], ['پردازنده', sys.cpu_usage == null ? null : num(sys.cpu_usage) + '٪'],
+    ['حافظه', sys.mem_total ? `${gb(sys.mem_used)} از ${gb(sys.mem_total)}` : null], ['ترافیک کل', sys.incoming_bandwidth == null ? null : gb(Number(sys.incoming_bandwidth) + Number(sys.outgoing_bandwidth || 0))]]
+    .filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === 'number' ? num(v) : v]);
+  return [el('section', 'beacon ' + tone, el('i'), el('div', 'grow', el('h2', '', title), el('p', 'soft small', s ? ['آخرین چک ', ago(s.checked_at), '؛ هر ۵ دقیقه یک بار'] : 'هر ۵ دقیقه خودکار چک می‌شود.')),
+      btn('همین حالا چک کن', async () => { const now = await run('health_now'); if (now) { const nodes = await healthView(now); if (page === 'health') $('.view').replaceChildren(...nodes); } }, 'sm main', 'refresh')),
+    panel('۲۴ ساعت گذشته', el('b', '', r.checks ? `دسترسی ${num(r.good / r.checks * 100, 2)}٪` : ''), bars, el('div', 'acts between', el('span', 'soft small', '۲۴ ساعت پیش'), el('span', 'soft small', 'اکنون'))),
+    figures.length ? panel('سرور', null, facts(figures)) : null,
+    panel('نودها', null, s?.nodes?.length ? el('ul', 'rows', s.nodes.map(n => el('li', '', el('div', 'grow', el('b', '', n.name), n.message ? el('p', 'soft small', n.message) : null), mark(...(nodeState[n.status] || [n.status, 'idle'])))))
+      : el('p', 'soft', 'کلید API اجازهٔ دیدن نودها را نمی‌دهد یا نودی نیست. در دسترس بودن خود پنل همچنان چک می‌شود.')),
+    panel('قطعی‌ها', null, r.incidents.length ? el('ul', 'rows', r.incidents.map(i => el('li', '', el('div', 'grow', el('b', '', incidentName(i.key)), el('p', 'soft small', i.reason, '، ', ago(i.started_at))), mark(i.ended_at ? `${lasted(i.started_at, i.ended_at)} قطع بود` : `${lasted(i.started_at)} است قطع است`, i.ended_at ? 'idle' : 'stop'))))
+      : empty('قطعی ثبت نشده است', 'وقتی پنل یا نودی قطع شود، در تلگرام و روی گوشی خبر می‌دهیم.'))];
+}
+
+/* ---------- the bank's text messages ---------- */
+async function bankPanel() {
+  const b = await op('bank'), url = location.origin + '/bank/sms';
+  const make = () => confirmBox(b.on ? 'کلید تازه' : 'روشن کردن', b.on ? 'کلید قبلی از کار می‌افتد و باید کلید تازه را در آیفون بگذارید.' : 'یک کلید برای آیفون شما ساخته می‌شود. متن پیامک به سرور می‌رسد ولی ذخیره نمی‌شود.', 'ساختن کلید', async () => {
+    const r = await run('bank_key'); if (!r) return false;
+    setTimeout(() => { const s = sheet('drawer', 'وصل کردن آیفون'); s.fill(el('p', 'note bad', 'کلید فقط همین یک بار نشان داده می‌شود.'), kv([['آدرس', copy(url)], ['نام هدر', copy('X-Bank-Key')], ['کلید', copy(r.key, '•••••• کپی کلید')]]),
+      el('ol', 'steps', ['Shortcuts → Automation → + → Message', 'فرستنده: شمارهٔ پیامک بانک؛ Message Contains: مانده', 'Run Immediately را انتخاب کنید', 'اکشن Get Contents of URL را اضافه کنید و آدرس بالا را بگذارید', 'Method: POST؛ در Headers نام و کلید بالا را اضافه کنید', 'Request Body: JSON؛ فیلد text برابر Shortcut Input'].map(t => el('li', '', t)))); }, 250);
+    return true; });
+  return panel('تأیید نیمه‌خودکار رسید', b.on ? mark('روشن', 'ok') : mark('خاموش', 'idle'), el('p', 'soft', 'وقتی پیامک واریز بانک برسد، بات می‌گوید مال کدام سفارش است. تأیید همیشه با خودتان می‌ماند.'),
+    b.on ? el('p', 'soft small', b.last_at ? ['آخرین پیامک: ', ago(b.last_at)] : 'هنوز پیامکی نرسیده است.') : null,
+    el('div', 'acts', btn(b.on ? 'کلید تازه' : 'روشن کردن و گرفتن کلید', make, 'sm main'), b.on ? btn('خاموش کردن', () => confirmBox('خاموش کردن', 'پیامک‌های بانک دیگر پذیرفته نمی‌شوند.', 'خاموش کردن', async () => { if (!await run('bank_off', {}, 'خاموش شد')) return false; refresh(); }, true), 'sm danger') : null));
+}
 
 /* ---------- quick search ---------- */
 function palette() {
@@ -999,19 +1259,52 @@ function palette() {
 }
 
 /* ---------- start ---------- */
-const linkKey = () => new URLSearchParams(location.hash.slice(1)).get('k');
 const hashPage = () => PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'dash';
 addEventListener('keydown', e => { if (session && (e.ctrlKey || e.metaKey) && e.code === 'KeyK') { e.preventDefault(); if (!topDialog()) palette(); } });
-addEventListener('popstate', () => { const key = linkKey(); if (key) return enter(key); if (!session) return; sweep(true); go(hashPage(), {push: false}); });
+addEventListener('popstate', () => { if (!session) return; sweep(true); go(hashPage(), {push: false}); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && session && Date.now() - overAt > 120000 && !topDialog() && ['dash', 'receipts', 'tickets'].includes(page)) refresh(); });
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => theme());
 theme();
-if (linkKey()) enter(linkKey()); else if (session) go(hashPage(), {push: false}); else login();
+if (session) arrive(); else login();
+"""
+
+MANIFEST = json.dumps({
+    'name': 'پنل مدیریت AF VPN', 'short_name': 'AF پنل', 'start_url': '/panel', 'scope': '/panel', 'id': '/panel',
+    'display': 'standalone', 'lang': 'fa', 'dir': 'rtl', 'background_color': '#0f2b31', 'theme_color': '#0f2b31',
+    'icons': [{'src': f'/panel/icon-{size}.png', 'sizes': f'{size}x{size}', 'type': 'image/png'} for size in (180, 512)],
+}, ensure_ascii=False)
+
+# Nothing is cached: the panel always shows live data. The worker only shows notifications.
+WORKER = r"""
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('push', e => e.waitUntil((async () => {
+  let note = {title: 'AF VPN', body: 'خبر تازه در پنل'};
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    const r = await fetch('/panel/api/peek', {method: 'POST', body: JSON.stringify({endpoint: sub.endpoint})});
+    if (r.ok) note = await r.json();
+  } catch (error) { /* A push must always show something. */ }
+  await self.registration.showNotification(note.title, {body: note.body, icon: '/panel/icon-180.png', dir: 'rtl', lang: 'fa', data: {url: note.url || '/panel'}});
+})()));
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || '/panel';
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(all => {
+    const open = all.find(c => new URL(c.url).pathname === '/panel');
+    if (!open) return self.clients.openWindow(url);
+    open.postMessage({open: url});
+    return open.focus();
+  }));
+});
 """
 
 PAGE = ('<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex">'
         '<title>پنل مدیریت AF VPN</title>'
+        '<link rel="manifest" href="/panel/manifest.webmanifest"><link rel="apple-touch-icon" href="/panel/icon-180.png">'
+        '<meta name="theme-color" content="#0f2b31"><meta name="apple-mobile-web-app-capable" content="yes">'
+        '<meta name="apple-mobile-web-app-title" content="AF پنل">'
         # Loaded without blocking: where Google Fonts is slow, the page still opens at once in a system font.
         '<link rel="stylesheet" media="print" onload="this.media=\'all\'" '
         'href="https://fonts.googleapis.com/css2?family=Lalezar&family=Vazirmatn:wght@400;500;600;700&display=swap">'

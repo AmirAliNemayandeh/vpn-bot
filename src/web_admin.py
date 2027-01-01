@@ -1,4 +1,5 @@
-"""The main owner's web panel: signing in through Telegram, and everything behind it."""
+"""The main owner's web panel: signing in with the password set in the bot, and everything behind it."""
+import hmac
 import json
 import secrets
 from hashlib import sha256
@@ -6,12 +7,21 @@ from html import escape
 
 import admin_api
 import revoke
+import web_push
+import web_reports
+import offers
+import bank
+import crm
+import health
 from menu import button
 from order_names import order_label, order_ref
-from web_page import PAGE
+from web_icons import ICON_180, ICON_512
+from web_page import MANIFEST, PAGE, WORKER
 
 JSON = 'application/json; charset=utf-8'
-SESSION = '+12 hours'
+SESSION = '+30 days'
+ATTEMPTS = 8
+DIGITS = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
 PAGE_SIZE = 25
 NAME = "COALESCE(NULLIF(n.name,''),CASE WHEN COALESCE(n.username,'')<>'' THEN '@'||n.username ELSE 'کاربر '||{id} END)"
 SOLD = "('approved','delivery_started','delivered')"
@@ -29,28 +39,81 @@ async def _issue(store, kind, ttl):
     return token
 
 
-async def send_link(store, telegram, settings):
-    """A one-time sign-in link, sent to the main owner and nobody else."""
-    base = settings.miniapp_url
-    if not base or not base.endswith('/app'):
+def _password_hash(settings, salt, password):
+    # Keyed with a server secret, so a copied database alone cannot be guessed against.
+    return hmac.new(settings.panel_pepper.encode(), (salt + password).encode(), sha256).hexdigest()
+
+
+async def panel_command(user_id, store, telegram, settings):
+    """The address and the password button, for the main owner alone."""
+    if user_id != settings.admin_id:
         return False
-    recent = await store.db.prepare("SELECT COUNT(*) AS n FROM panel_tokens WHERE kind='link' "
-                                    "AND created_at>datetime('now','-10 minutes')").bind().first()
-    if recent['n'] >= 5:
-        return False
-    url = base[:-4] + '/panel#k=' + await _issue(store, 'link', '+10 minutes')
-    await telegram.send_message(settings.admin_id,
-        '🖥 <b>ورود به پنل وب</b>\n\nاین لینک یک‌بار مصرف است و تا ۱۰ دقیقه کار می‌کند. آن را برای کسی نفرستید.\n'
-        'اگر شما درخواست نداده‌اید، بازش نکنید.', {'inline_keyboard': [[{'text': '🔐 باز کردن پنل', 'url': url}]]})
+    row = await store.db.prepare("SELECT hash FROM panel_password WHERE id=1").bind().first()
+    ready = bool(row and row['hash'])
+    rows = []
+    if (settings.miniapp_url or '').endswith('/app'):
+        rows.append([{'text': '🖥 باز کردن پنل', 'url': settings.miniapp_url[:-4] + '/panel'}])
+    rows += [[button('🔑 تغییر رمز' if ready else '🔑 تنظیم رمز', 'web:pass', 'primary')],
+             [button('خروج از همهٔ دستگاه‌ها', 'web:out', 'danger')]]
+    await telegram.send_message(settings.admin_id, '🖥 <b>پنل وب</b>\n\n' + (
+        'با رمز خودتان وارد شوید.' if ready else 'اول یک رمز برای پنل تنظیم کنید.'), {'inline_keyboard': rows})
     return True
 
 
-async def panel_command(callback_or_id, store, telegram, settings):
-    if callback_or_id != settings.admin_id:
+async def _stop_asking(store):
+    await store.db.prepare('UPDATE panel_password SET asked_at=NULL WHERE id=1').bind().run()
+
+
+async def password_typed(message, store, telegram, settings):
+    """Takes the next message as the new password, only right after the owner asked for that."""
+    text = message.get('text')
+    if message['from']['id'] != settings.admin_id or not isinstance(text, str):
         return False
-    if not await send_link(store, telegram, settings):
-        await telegram.send_message(settings.admin_id, 'لینک الان ساخته نشد؛ چند دقیقه دیگر دوباره امتحان کنید.', None)
+    asked = await store.db.prepare("SELECT 1 AS x FROM panel_password WHERE id=1 AND asked_at>datetime('now','-5 minutes')"
+                                   ).bind().first()
+    if not asked:
+        return False
+    if text.startswith('/'):
+        await _stop_asking(store)
+        return False
+    try:
+        await telegram.delete_message(settings.admin_id, message['message_id'])
+    except Exception:
+        pass
+    password = text.strip().translate(DIGITS)
+    if not 8 <= len(password) <= 72:
+        await telegram.send_message(settings.admin_id, 'رمز باید دست‌کم ۸ نویسه باشد. یک رمز دیگر بفرستید.', None)
+        return True
+    salt = secrets.token_hex(16)
+    await store.db.prepare('UPDATE panel_password SET salt=?,hash=?,asked_at=NULL WHERE id=1'
+                           ).bind(salt, _password_hash(settings, salt, password)).run()
+    await store.db.prepare("DELETE FROM panel_tokens").bind().run()
+    await store.db.prepare('DELETE FROM panel_attempts').bind().run()
+    await telegram.send_message(settings.admin_id, '✅ رمز پنل ذخیره شد و پیام شما پاک شد. همهٔ ورودهای قبلی باطل شدند.', None)
+    await panel_command(settings.admin_id, store, telegram, settings)
     return True
+
+
+async def _login(data, store, telegram, settings):
+    await store.db.prepare("DELETE FROM panel_attempts WHERE at<datetime('now','-15 minutes')").bind().run()
+    tries = (await store.db.prepare('SELECT COUNT(*) AS n FROM panel_attempts').bind().first())['n']
+    if tries >= ATTEMPTS:
+        return _answer(429, {'error': 'locked', 'reason': 'رمز چند بار اشتباه وارد شد. ۱۵ دقیقه بعد دوباره امتحان کنید، یا از بات رمز تازه بگذارید.'})
+    row = await store.db.prepare('SELECT salt,hash FROM panel_password WHERE id=1').bind().first()
+    if not row or not row['hash']:
+        return _answer(401, {'error': 'no_password', 'reason': 'هنوز رمزی تنظیم نشده است. در بات /panel را بفرستید.'})
+    # Counted before comparing, so many requests at once cannot get more tries.
+    await store.db.prepare('INSERT INTO panel_attempts DEFAULT VALUES').bind().run()
+    password = str(data.get('password') or '')[:200].strip().translate(DIGITS)
+    if not hmac.compare_digest(row['hash'], _password_hash(settings, row['salt'], password)):
+        if tries + 1 == ATTEMPTS:
+            await telegram.send_message(settings.admin_id, '🚨 چند رمز اشتباه برای پنل وب وارد شد؛ ورود ۱۵ دقیقه بسته شد.', None)
+        return _answer(401, {'error': 'wrong', 'reason': 'رمز درست نیست.'})
+    await store.db.prepare('DELETE FROM panel_attempts').bind().run()
+    token = await _issue(store, 'session', SESSION)
+    await telegram.send_message(settings.admin_id, '🔓 یک ورود تازه به پنل وب ثبت شد.', {'inline_keyboard': [
+        [button('خروج از همهٔ دستگاه‌ها', 'web:out', 'danger')]]})
+    return _answer(200, {'session': token})
 
 
 async def _signed_in(store, session):
@@ -231,13 +294,49 @@ async def operate(data, store, telegram, settings):
         return await orders(store, data)
     if op == 'order':
         return await order(store, settings, data.get('id'))
+    if op == 'report':
+        return await web_reports.report(store, settings, data.get('days'))
+    if op == 'trials':
+        return await web_reports.trials(store)
+    if op == 'trial_live':
+        return await web_reports.trial_live(store, settings, data.get('id'))
+    if op == 'expiring':
+        return await offers.expiring(store, settings)
+    if op == 'nudge':
+        return await offers.nudge(store, telegram, settings, data.get('id'), data.get('percent'), data.get('hours'))
+    if op == 'trial_offer':
+        return await offers.trial_offer(store, telegram, settings, data.get('id'), data.get('percent'), data.get('hours'))
+    if op == 'crm_save':
+        return await crm.save(store, data.get('id'), data.get('stage'), data.get('note'), data.get('tags'), data.get('follow_up'))
+    if op == 'crm':
+        return await crm.customers(store)
+    if op == 'crm_file':
+        return await crm.file(store, data.get('id'))
+    if op == 'health':
+        return await health.status(store, settings)
+    if op == 'health_now':
+        await health.check(store, telegram, settings)
+        return await health.status(store, settings)
+    if op == 'bank':
+        return await bank.info(store)
+    if op == 'bank_key':
+        return await bank.new_key(store)
+    if op == 'bank_off':
+        return await bank.off(store)
     if op == 'topups':
         return await topups(store)
     if op == 'export':
         return await export(store, data.get('what'))
     if op == 'logout':
-        await store.db.prepare('DELETE FROM panel_tokens').bind().run()
+        await _sign_out(store)
         return {'ok': True}
+    if op == 'push_key':
+        return {'key': await web_push.public_key(store)}
+    if op == 'push_on':
+        await web_push.subscribe(store, str(data.get('endpoint')))
+        return {'ok': True}
+    if op == 'push_test':
+        return {'sent': await web_push.send(store, settings, '🔔 آزمایش اعلان', 'اعلان‌های پنل روشن است.')}
     if op in ('revoke', 'restore', 'topup_revoke', 'wallet_adjust', 'message'):
         if op == 'revoke':
             result = await revoke.revoke(store, telegram, settings, str(data.get('id')), data.get('reason'),
@@ -257,6 +356,17 @@ async def operate(data, store, telegram, settings):
     return await admin_api.handle_admin(owner, data, store, telegram, settings)
 
 
+async def _sign_out(store):
+    # A lost phone must stop getting notices too.
+    await store.db.prepare('DELETE FROM panel_tokens').bind().run()
+    await store.db.prepare('DELETE FROM push_subscriptions').bind().run()
+
+
+FILES = {'/panel/manifest.webmanifest': ('application/manifest+json', MANIFEST),
+         '/panel/sw.js': ('text/javascript; charset=utf-8', WORKER),
+         '/panel/icon-180.png': ('image/png', ICON_180), '/panel/icon-512.png': ('image/png', ICON_512)}
+
+
 def _answer(status, value):
     return status, JSON, json.dumps(value, ensure_ascii=False)
 
@@ -264,6 +374,8 @@ def _answer(status, value):
 async def handle_panel(method, path, session, body, store, telegram, settings):
     if path in ('/panel', '/panel/') and method == 'GET':
         return 200, 'text/html; charset=utf-8', PAGE
+    if method == 'GET' and path in FILES:
+        return (200, *FILES[path])
     if method != 'POST' or not path.startswith('/panel/api/') or len(body or '') > 20000:
         return _answer(404, {'error': 'not_found'})
     try:
@@ -272,18 +384,11 @@ async def handle_panel(method, path, session, body, store, telegram, settings):
             raise ValueError
     except ValueError:
         return _answer(400, {'error': 'bad_request'})
-    if path == '/panel/api/request':  # Anyone may press it; the link only ever reaches the owner.
-        await send_link(store, telegram, settings)
-        return _answer(200, {'ok': True})
+    if path == '/panel/api/peek':  # The subscription address is the secret here.
+        note = await web_push.latest(store, data.get('endpoint'))
+        return _answer(200, note) if note else _answer(404, {'error': 'not_found'})
     if path == '/panel/api/login':
-        used = await store.db.prepare("DELETE FROM panel_tokens WHERE hash=? AND kind='link' AND expires_at>datetime('now')"
-                                      ).bind(_hash(str(data.get('key'))[:100])).run()
-        if not used.meta.changes:
-            return _answer(401, {'error': 'expired'})
-        token = await _issue(store, 'session', SESSION)
-        await telegram.send_message(settings.admin_id, '🔓 یک ورود تازه به پنل وب ثبت شد.', {'inline_keyboard': [
-            [button('خروج از همهٔ دستگاه‌ها', 'web:out', 'danger')]]})
-        return _answer(200, {'session': token})
+        return await _login(data, store, telegram, settings)
     if not await _signed_in(store, session):
         return _answer(401, {'error': 'unauthorized'})
     try:
@@ -297,14 +402,21 @@ async def handle_panel(method, path, session, body, store, telegram, settings):
 
 
 async def web_callback(callback, store, telegram, settings):
-    if callback.data not in ('web:link', 'web:out'):
+    if callback.user_id == settings.admin_id and callback.data != 'web:pass':
+        await _stop_asking(store)  # Pressing anything else means the next text is not a password.
+    if callback.data not in ('web:link', 'web:pass', 'web:out'):
         return False
     await telegram.answer_callback(callback.query_id, None, False)
     if callback.user_id != settings.admin_id:
         return True
     if callback.data == 'web:link':
         await panel_command(callback.user_id, store, telegram, settings)
+    elif callback.data == 'web:pass':
+        await store.db.prepare("INSERT INTO panel_password(id,asked_at) VALUES(1,datetime('now')) "
+                               "ON CONFLICT(id) DO UPDATE SET asked_at=excluded.asked_at").bind().run()
+        await telegram.send_message(settings.admin_id, '🔑 رمز تازهٔ پنل را بفرستید (دست‌کم ۸ نویسه).\n'
+                                    'پیام شما بعد از ذخیره پاک می‌شود.', None)
     else:
-        await store.db.prepare('DELETE FROM panel_tokens').bind().run()
-        await telegram.send_message(settings.admin_id, '✅ همهٔ ورودها و لینک‌های پنل وب باطل شدند.', None)
+        await _sign_out(store)
+        await telegram.send_message(settings.admin_id, '✅ همهٔ دستگاه‌ها از پنل وب خارج شدند.', None)
     return True
