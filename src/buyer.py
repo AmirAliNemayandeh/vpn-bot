@@ -1,11 +1,11 @@
 """Private buyer history and cancellation, never containing service credentials."""
 from menu import connect_url
 import trial_service
-from menu import BACK_MENU, buyer_orders_menu, buyer_order_actions, button, order_summary, copy_button
+from menu import BACK_MENU, buyer_orders_menu, buyer_order_actions, button, fa, order_summary, copy_button
 from order_names import order_ref,order_label
 from html import escape
 from inventory import client_uuid_from_link
-from usage import usage_card
+from usage import bar, usage_card
 
 
 def valid_order(value):
@@ -16,9 +16,44 @@ def valid_page(value):
     return value.isascii() and value.isdecimal() and len(value) <= 6 and int(value) <= 100000
 
 
+async def _standing(store, orders):
+    """A card per delivered service from the last panel reading, so the list needs no live calls."""
+    from maintenance import days_left  # maintenance imports this module indirectly.
+    ids = [row['id'] for row in orders if row.get('status') == 'delivered']
+    if not ids:
+        return ''
+    found = await store.db.prepare(
+        'SELECT order_id,status,expire,limit_bytes,current_bytes FROM panel_clients '
+        f"WHERE status IS NOT NULL AND order_id IN ({','.join('?' * len(ids))})").bind(*ids).run()
+    states = {row['order_id']: row for row in found.results}
+    cards = []
+    for row in orders:
+        state = states.get(row['id'])
+        if not state:
+            continue
+        if state['status'] in ('limited', 'expired'):
+            line = '🔴 ' + ('حجم تمام شده' if state['status'] == 'limited' else 'زمان تمام شده') + '؛ تمدید کنید'
+        elif state['status'] == 'on_hold':
+            line = '🕓 منتظر اولین اتصال'
+        else:
+            parts = []
+            if state['limit_bytes']:
+                left = max(0, state['limit_bytes'] - state['current_bytes'])
+                parts.append(f"{bar(left / state['limit_bytes'], 8)} {fa(left / 1024 ** 3, ',.1f')} گیگ")
+            else:
+                parts.append('♾️ نامحدود')
+            days = days_left(state['expire'])
+            if days is not None and days >= 0:
+                parts.append('کمتر از ۱ روز' if days < 1 else f'{fa(int(days))} روز')
+            line = ' · '.join(parts)
+        cards.append(f'<b>{escape(order_label(row))}</b>\n{line}')
+    return ('\n\n<blockquote>' + '\n\n'.join(cards) + '</blockquote>') if cards else ''
+
+
 async def show_orders(user_id, page, store, telegram):
-    text, markup = buyer_orders_menu(await store.buyer_orders(user_id, page), page,
-                                     await trial_service.find(store, user_id) if page == 0 else None)
+    orders = await store.buyer_orders(user_id, page)
+    text, markup = buyer_orders_menu(orders, page, await trial_service.find(store, user_id) if page == 0 else None)
+    text += await _standing(store, orders[:5])
     await telegram.send_message(user_id, text, markup)
 
 

@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timezone
 from html import escape
 
+import preferences
 import web_push
 from admin_api import rows
 from shop_settings import apply_overrides
@@ -48,6 +49,8 @@ async def _tell(store, telegram, settings, title, body):
         await telegram.send_message(settings.admin_id, f'{title}\n{escape(body)}', None)
     except Exception as error:
         print('health message failed:', type(error).__name__)
+    if not (await preferences.notices(store))['health']:
+        return
     try:
         await web_push.send(store, settings, title, body, 'health')
     except Exception as error:

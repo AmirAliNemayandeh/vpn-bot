@@ -364,6 +364,7 @@ dialog:is(.drawer,.wide){height:94dvh}
 @keyframes beat{50%{opacity:.35}}@media(prefers-reduced-motion:reduce){.beacon>i{animation:none!important}}
 .uptime{display:flex;gap:2px;height:34px;direction:ltr}.uptime i{flex:1;border-radius:3px;background:var(--wash)}.uptime i.ok{background:var(--line)}.uptime i.stop{background:var(--stop)}.acts.between{justify-content:space-between;direction:ltr}
 .steps{margin:0;padding-inline-start:20px;display:grid;gap:8px}
+.bars{display:flex;gap:10px;height:170px;align-items:stretch;direction:rtl}.bars>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}.bars .pairs{flex:1;width:100%;display:flex;gap:4px;align-items:flex-end;justify-content:center}.bars i{display:block;width:40%;max-width:26px;border-radius:6px 6px 2px 2px;background:var(--line)}.bars i.out{background:var(--stop)}
 @media print{.rail,.tabs,.top button,.noprint,.toast{display:none!important}.shell{display:block}body{background:#fff;color:#000}.panel{break-inside:avoid;box-shadow:none}}
 @media(forced-colors:active){.meter i,.cols30 i,.split i,.line .dot,.st::before{forced-color-adjust:none}}
 """
@@ -595,7 +596,7 @@ function login(message) {
   const form = el('form', {class: 'signin'}, user, pass, enterBtn, err);
   form.onsubmit = async e => {
     e.preventDefault(); if (!pass.value || enterBtn.disabled) return; enterBtn.disabled = true; err.textContent = '';
-    try { session = (await call('login', {password: pass.value})).session; localStorage.setItem('panel', session); await arrive(); }
+    try { session = (await call('login', {password: pass.value, agent: navigator.userAgent})).session; localStorage.setItem('panel', session); await arrive(); }
     catch (error) { err.textContent = error.message; pass.select(); }
     finally { enterBtn.disabled = false; }
   };
@@ -728,7 +729,7 @@ function review(items, start, changed) {
   draw();
 }
 const receiptRow = (x, i, all) => el('li', '', el('span', 'badge wait', icon(x.kind === 'topup' ? 'wallet' : x.kind === 'renewal' ? 'refresh' : 'receipt')),
-  el('div', 'grow', el('b', '', who(x.user)), el('p', 'soft small', planName(x.title), x.name ? ` (${x.name})` : '', '، ', ago(x.created_at)), paidSeen.has(x.id) ? mark('واریز در پیامک بانک دیده شد', 'ok') : null), el('span', 'amt', money(x.amount)), el('div', 'acts', btn('بررسی', () => review(all, i), 'main sm')));
+  el('div', 'grow', el('b', '', who(x.user)), el('p', 'soft small', planName(x.title), x.name ? ` (${x.name})` : '', '، ', ago(x.created_at))), el('span', 'amt', money(x.amount)), el('div', 'acts', btn('بررسی', () => review(all, i), 'main sm')));
 const todoRow = t => el('li', '', el('span', 'badge stop', icon('bolt')), el('div', 'grow', el('b', '', t.name || t.title), el('p', 'soft small', `${t.kind === 'delivery' ? 'تحویل' : 'تمدید'} ناتمام، ${who(t.user)}`)),
   el('div', 'acts', t.kind === 'delivery' ? btn('باز کردن', () => openOrder(t.id), 'sm') : btn('تلاش دوباره', async () => { if (await run('renewal_retry', {id: t.id}, 'انجام شد')) refresh(); }, 'sm')));
 const ticketRow = t => el('li', '', el('span', 'badge', icon('chat')), el('div', 'grow', el('b', '', who(t.user)), el('p', 'soft small', (t.last || 'عکس').slice(0, 70))), el('div', 'acts', btn('پاسخ', () => openTicket(t), 'sm')));
@@ -845,8 +846,10 @@ function openTicket(t) {
     if (await run('reply', {id: t.id, text: text.value}, 'پاسخ فرستاده شد')) { drafts.delete(t.id); text.value = ''; refresh(); await fill(); } }, 'main', 'send');
   text.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send.click(); } };
   const put = line => { text.value = text.value ? text.value + '\n' + line : line; drafts.set(t.id, text.value); text.focus(); };
+  const ready = el('div', 'quick'), showReady = lines => ready.replaceChildren(...lines.map(q => act(el('button', '', q), () => put(q))), btn('ویرایش پاسخ‌ها', () => editReplies(lines, showReady), 'sm'));
+  op('prefs').then(x => showReady(x.replies)).catch(() => {});
   s.foot.className = 'df write';
-  s.actions(text, el('div', 'quick', ['سلام، در حال بررسی هستیم.', 'لطفاً یک عکس از خطا بفرستید.', 'مشکل برطرف شد؛ دوباره امتحان کنید.'].map(q => act(el('button', '', q), () => put(q)))),
+  s.actions(text, ready,
     el('div', 'acts', send, btn('مشتری', () => openUser(t.user), '', 'users'), btn('بستن گفتگو', () => confirmBox('بستن گفتگو', 'این تیکت از فهرست باز بیرون می‌رود.', 'بستن گفتگو', async () => { if (!await run('close', {id: t.id}, 'گفتگو بسته شد')) return false; s.close(); refresh(); }), 'danger')));
   s.fill(loading(70, 70)); fill(); if (matchMedia('(hover:hover)').matches) text.focus();
 }
@@ -921,8 +924,7 @@ const VIEWS = {
         ['اکانت تست', num(o.counts.trials)], ['امتیاز اتصال', o.rating.count ? `${num(o.rating.average, 1)} از ۵ (${num(o.rating.count)})` : 'بدون نظر'], ['لغو توسط شما', num(o.extra.revoked)]]))];
   },
   receipts: async () => {
-    const [t, b] = await Promise.all([op('topups'), op('bank')]), rows = over.receipts;
-    paidSeen = new Set(b.seen.map(x => x.id));
+    const t = await op('topups'), rows = over.receipts;
     return [panel('منتظر بررسی', null, rows.length ? el('ul', 'rows brk', rows.map(receiptRow)) : empty('رسیدی منتظر نیست', 'رسید تازه همین‌جا و در تلگرام به شما می‌رسد.')),
       panel('شارژهای کیف پول', null, t.topups.length ? list([['کاربر', x => x.buyer, 'main'], ['وضعیت', x => tag(x.status === 'approved' ? 'completed' : x.status), 'state'], ['مبلغ', x => money(x.amount), 'num'], ['زمان', x => ago(x.created_at)],
         ['', x => x.status === 'approved' ? el('div', 'acts', btn('لغو شارژ', () => ask('لغو شارژ', [{key: 'reason', label: 'علت (برای مشتری)', type: 'area', max: 500}], async v => { if (!await run('topup_revoke', {id: x.id, reason: v.reason}, 'شارژ لغو شد')) return false; refresh(); },
@@ -1008,7 +1010,7 @@ const VIEWS = {
     const item = (key, title, shown, spec = {}, note) => el('li', '', el('div', 'grow', el('p', 'soft small', title), el('b', '', shown)), btn('تغییر', () => ask(title, [{key: 'value', label: title, value: s[key], ...spec}], async v => { if (!await run('set', {key, value: v.value}, 'ذخیره شد')) return false; refresh(); }, {note}), 'sm'));
     const flip = (key, title, on, more) => sw(key, title, on, next => { confirmBox(title, next ? `${title} روشن شود؟` : `${title} برای مشتری‌ها خاموش شود؟`, next ? 'روشن کردن' : 'خاموش کردن', async () => { if (!await run('set', {key, value: next}, next ? 'روشن شد' : 'خاموش شد')) return false; refresh(); }, !next); }, more);
     const warn = 'پول مشتری‌ها به این کارت می‌رود. با تغییر آن، به همهٔ مدیرها خبر داده می‌شود.';
-    return el('div', 'cols', el('div', 'c12', appPanel()), el('div', 'c12', await bankPanel()), el('div', 'c6', panel('فروشگاه', null, el('ul', 'rows', flip('sales_open', 'فروش', s.sales_open, s.sales_open ? 'مشتری‌ها می‌توانند بخرند' : 'خرید تازه بسته است'),
+    return el('div', 'cols', el('div', 'c12', appPanel()), ...await securityPanels(), el('div', 'c6', panel('فروشگاه', null, el('ul', 'rows', flip('sales_open', 'فروش', s.sales_open, s.sales_open ? 'مشتری‌ها می‌توانند بخرند' : 'خرید تازه بسته است'),
         item('service_status', 'وضعیت سرویس (مشتری می‌بیند)', mark(...(states[s.service_status] || states.ok)), {type: 'choice', options: Object.entries(states).map(([k, [t]]) => [k, t])}), item('notice', 'اطلاعیهٔ بالای منو', s.notice || 'ندارد', {type: 'area', max: 300, hint: 'خالی یعنی بدون اطلاعیه'}), item('custom_gb_price', 'قیمت هر گیگ دلخواه', money(s.custom_gb_price), {type: 'money'})))),
       el('div', 'c6 view', panel('دریافت پول', null, el('div', 'cardno', el('span', 'ltr', String(s.card_number || '').replace(/(\d{4})(?=\d)/g, '$1 ')), el('span', '', s.card_holder || '—')),
           el('ul', 'rows', item('card_number', 'شماره کارت', el('span', 'ltr', s.card_number), {type: 'number'}, warn), item('card_holder', 'نام صاحب کارت', s.card_holder || 'ندارد', {max: 100}, warn))),
@@ -1130,7 +1132,7 @@ async function reportView() {
     link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
   const picker = el('div', 'acts noprint', ranges.map(([d, title]) => btn(title, () => { range = d; return refresh(); }, 'sm' + (d === range ? ' main' : ''))), btn('خروجی CSV', csv, 'sm', 'down'), btn('چاپ / PDF', () => print(), 'sm'));
-  return [picker, r.previous ? compare(r) : null,
+  return [picker, r.previous ? compare(r) : null, ...profitPanels(r),
     panel('فروش این بازه', null, facts([['فروش سفارش‌ها', money(s.total)], ['تعداد', num(s.orders)], ['میانگین هر سفارش', money(Math.round(s.average))], ['کارت‌به‌کارت', money(s.card)], ['از کیف پول', money(s.wallet)],
       ['تمدیدها', `${money(m.renewals)} (${num(m.renewal_count)})`], ['شارژ کیف پول', money(m.topups)], ['هزینه‌ها', money(m.expenses)], ['برگشت به مشتری', money(m.refunds)], ['خریدار', num(s.buyers)], ['خریدار قدیمیِ برگشته', `${num(s.returning_buyers)} (${pct(s.returning_buyers, s.buyers)})`]])),
     panel('سود و زیان (از ابتدا)', null, facts([['درآمد', money(a.income)], ['هزینهٔ ترافیک', money(a.traffic_cost)], ['ترافیک مصرفی', num(a.traffic_gb, 1) + ' گیگ'], ['هزینه‌های دیگر', money(a.expenses)], ['سود خالص', money(a.profit)], ['حاشیهٔ سود', pct(a.profit, a.income)],
@@ -1155,7 +1157,6 @@ function compare(r) {
 }
 
 /* ---------- a customer's file ---------- */
-let paidSeen = new Set();
 const dayText = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('fa-IR') : '—';
 const inDays = n => { const d = new Date(Date.now() + n * 86400e3); return d.toLocaleDateString('en-CA'); };
 function crmBox(id, c, done) {
@@ -1218,17 +1219,34 @@ async function healthView(given) {
       : empty('قطعی ثبت نشده است', 'وقتی پنل یا نودی قطع شود، در تلگرام و روی گوشی خبر می‌دهیم.'))];
 }
 
-/* ---------- the bank's text messages ---------- */
-async function bankPanel() {
-  const b = await op('bank'), url = location.origin + '/bank/sms';
-  const make = () => confirmBox(b.on ? 'کلید تازه' : 'روشن کردن', b.on ? 'کلید قبلی از کار می‌افتد و باید کلید تازه را در آیفون بگذارید.' : 'یک کلید برای آیفون شما ساخته می‌شود. متن پیامک به سرور می‌رسد ولی ذخیره نمی‌شود.', 'ساختن کلید', async () => {
-    const r = await run('bank_key'); if (!r) return false;
-    setTimeout(() => { const s = sheet('drawer', 'وصل کردن آیفون'); s.fill(el('p', 'note bad', 'کلید فقط همین یک بار نشان داده می‌شود.'), kv([['آدرس', copy(url)], ['نام هدر', copy('X-Bank-Key')], ['کلید', copy(r.key, '•••••• کپی کلید')]]),
-      el('ol', 'steps', ['Shortcuts → Automation → + → Message', 'فرستنده: شمارهٔ پیامک بانک؛ Message Contains: مانده', 'Run Immediately را انتخاب کنید', 'اکشن Get Contents of URL را اضافه کنید و آدرس بالا را بگذارید', 'Method: POST؛ در Headers نام و کلید بالا را اضافه کنید', 'Request Body: JSON؛ فیلد text برابر Shortcut Input'].map(t => el('li', '', t)))); }, 250);
-    return true; });
-  return panel('تأیید نیمه‌خودکار رسید', b.on ? mark('روشن', 'ok') : mark('خاموش', 'idle'), el('p', 'soft', 'وقتی پیامک واریز بانک برسد، بات می‌گوید مال کدام سفارش است. تأیید همیشه با خودتان می‌ماند.'),
-    b.on ? el('p', 'soft small', b.last_at ? ['آخرین پیامک: ', ago(b.last_at)] : 'هنوز پیامکی نرسیده است.') : null,
-    el('div', 'acts', btn(b.on ? 'کلید تازه' : 'روشن کردن و گرفتن کلید', make, 'sm main'), b.on ? btn('خاموش کردن', () => confirmBox('خاموش کردن', 'پیامک‌های بانک دیگر پذیرفته نمی‌شوند.', 'خاموش کردن', async () => { if (!await run('bank_off', {}, 'خاموش شد')) return false; refresh(); }, true), 'sm danger') : null));
+/* ---------- devices, notices and ready answers ---------- */
+const deviceName = a => [(/iPhone/.test(a) ? 'آیفون' : /iPad/.test(a) ? 'آیپد' : /Android/.test(a) ? 'اندروید' : /Windows/.test(a) ? 'ویندوز' : /Mac/.test(a) ? 'مک' : 'دستگاه ناشناس'),
+  (/Edg\//.test(a) ? 'Edge' : /Firefox/.test(a) ? 'Firefox' : /Chrome|CriOS/.test(a) ? 'Chrome' : /Safari/.test(a) ? 'Safari' : '')].filter(Boolean).join('، ');
+const NOTICE = [['orders', 'سفارش و رسید تازه'], ['support', 'پیام پشتیبانی'], ['nightly', 'خلاصهٔ شبانه'], ['health', 'قطعی سرور', 'پیام تلگرام قطعی همیشه می‌رود']];
+async function securityPanels() {
+  const [d, prefs] = await Promise.all([op('devices'), op('prefs')]);
+  return [el('div', 'c6', panel('دستگاه‌های واردشده', null, el('ul', 'rows', d.devices.map(x => el('li', '', el('div', 'grow', el('b', '', deviceName(x.agent)), el('p', 'soft small', 'ورود ', ago(x.since))),
+      x.here ? mark('همین دستگاه', 'ok') : btn('خارج کن', () => confirmBox('خارج کردن دستگاه', `${deviceName(x.agent)} از پنل خارج می‌شود. اعلان دستگاه‌های دیگر را دوباره روشن کنید.`, 'خارج کن', async () => { if (!await run('device_out', {id: x.id}, 'خارج شد')) return false; refresh(); }, true), 'sm danger')))))),
+    el('div', 'c6', panel('کدام اعلان‌ها بیاید', null, el('ul', 'rows', NOTICE.map(([key, title, more]) => sw('notice_' + key, title, prefs.notices[key], async on => { const r = await run('notice_set', {key, on}, on ? 'روشن شد' : 'خاموش شد'); if (r) refresh(); return !!r; }, more)))))];
+}
+const editReplies = (lines, done) => ask('پاسخ‌های آماده', [{key: 'text', label: 'هر خط یک پاسخ (تا ۱۲ خط)', type: 'area', value: lines.join('\n'), max: 2000}], async v => {
+  const r = await run('replies_set', {replies: v.text.split('\n')}, 'ذخیره شد'); if (!r) return false; done(r.replies); });
+
+/* ---------- profit per plan and monthly settlement ---------- */
+const monthOf = day => new Date(day + 'T12:00:00').toLocaleDateString('fa-IR', {year: 'numeric', month: 'long'});
+function profitPanels(r) {
+  const months = new Map();
+  for (const d of [...r.ledger].sort((a, b) => b.day.localeCompare(a.day))) {
+    const key = monthOf(d.day), m = months.get(key) || {name: key, income: 0, expense: 0, settled: 0};
+    m.income += d.income; m.expense += d.expense; m.settled += d.settled; months.set(key, m);
+  }
+  const rows = [...months.values()].slice(0, 6), most = Math.max(1, ...rows.map(m => m.income));
+  const chart = el('div', 'bars', [...rows].reverse().map(m => { const col = (v, cls) => { const i = el('i', cls || ''); i.style.height = Math.max(2, v / most * 100) + '%'; return i; };
+    const box = el('div', '', el('div', 'pairs', col(m.income), col(m.expense, 'out')), el('span', 'soft small', m.name.split(' ').pop())); box.title = `${m.name}: درآمد ${money(m.income)}، هزینه ${money(m.expense)}`; return box; }));
+  return [panel('شش ماه اخیر', el('span', 'soft small', 'سبز درآمد، قرمز هزینه'), rows.length ? chart : empty('هنوز داده‌ای نیست')),
+    panel('تسویه با شریک، ماه به ماه', null, rows.length ? [list([['ماه', m => m.name, 'main'], ['درآمد', m => money(m.income), 'num'], ['هزینه', m => money(m.expense), 'num'], ['سهم هر شریک', m => money(Math.floor((m.income - m.expense) / 2)), 'num'], ['تسویه‌شده', m => money(m.settled), 'num']], rows),
+      el('p', 'soft small', 'سهم ماهانه پیش از هزینهٔ ترافیک است؛ عدد دقیق کل دوره در «سود و زیان» بالاست.')] : empty('هنوز داده‌ای نیست')),
+    panel('سود هر پلن در این بازه', null, r.margins.length ? list([['پلن', x => planName(x.name), 'main'], ['تعداد', x => num(x.n), 'num'], ['فروش', x => money(x.total), 'num'], ['هزینهٔ ترافیک', x => money(x.cost), 'num'], ['سود', x => money(x.profit), 'num'], ['حاشیه', x => num(x.total ? x.profit / x.total * 100 : 0) + '٪', 'num']], r.margins) : empty('فروشی در این بازه نیست'))];
 }
 
 /* ---------- quick search ---------- */

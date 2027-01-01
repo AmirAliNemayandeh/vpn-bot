@@ -18,7 +18,6 @@ from connect_page import HEADERS as CONNECT_HEADERS
 from miniapp_page import HEADERS
 from web_page import HEADERS as PANEL_HEADERS
 import web_push
-import bank
 from health import run_health
 
 
@@ -40,10 +39,6 @@ async def handle_scheduled(env, cron=''):
 async def handle_request(request, env):
     path = urlparse(request.url).path
     panel = path == '/panel' or path.startswith('/panel/')
-    if path == '/bank/sms' and request.method == 'POST':
-        status, answer = await bank.receive(request.headers.get('X-Bank-Key'), await request.text(), Store(env.DB),
-                                            Telegram(str(env.TELEGRAM_BOT_TOKEN)), settings_from_env(env, fetcher=fetch))
-        return Response.json(answer, status=status)
     if panel or path in ('/app', '/connect') or path.startswith('/app/api/'):
         try:
             token = str(env.TELEGRAM_BOT_TOKEN)

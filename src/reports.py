@@ -3,6 +3,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from menu import fa, toman
+import preferences
 import web_push
 
 TEHRAN = timezone(timedelta(hours=3, minutes=30))
@@ -74,7 +75,8 @@ async def push_summary(store, settings, local):
         body += f"\nمانده: {row['waiting']} رسید، {row['tickets']} تیکت"
     if row['followups']:
         body += f"\nپیگیری: {row['followups']} مشتری"
-    await web_push.send(store, settings, '🌙 خلاصهٔ امروز', body, 'dash')
+    if (await preferences.notices(store))['nightly']:
+        await web_push.send(store, settings, '🌙 خلاصهٔ امروز', body, 'dash')
 
 
 async def nightly(store, telegram, settings, now=None):

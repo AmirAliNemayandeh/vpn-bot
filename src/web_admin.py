@@ -10,7 +10,7 @@ import revoke
 import web_push
 import web_reports
 import offers
-import bank
+import preferences
 import crm
 import health
 from menu import button
@@ -29,6 +29,23 @@ SOLD = "('approved','delivery_started','delivered')"
 
 def _hash(token):
     return sha256(token.encode()).hexdigest()
+
+
+async def devices(store, session):
+    found = await _rows(store, "SELECT hash,agent,created_at FROM panel_tokens WHERE kind='session' "
+                               "AND expires_at>datetime('now') ORDER BY created_at DESC LIMIT 30")
+    mine = _hash(session)
+    return {'devices': [{'id': d['hash'][:16], 'agent': d['agent'], 'since': d['created_at'], 'here': d['hash'] == mine} for d in found]}
+
+
+async def device_out(store, session, device):
+    device = str(device or '')
+    if len(device) != 16 or device == _hash(session)[:16]:
+        raise ValueError('bad device')
+    await store.db.prepare("DELETE FROM panel_tokens WHERE substr(hash,1,16)=? AND kind='session'").bind(device).run()
+    # Push addresses are not tied to a session, so all are dropped; devices still signed in register again.
+    await store.db.prepare('DELETE FROM push_subscriptions').bind().run()
+    return {'ok': True}
 
 
 async def _issue(store, kind, ttl):
@@ -111,6 +128,7 @@ async def _login(data, store, telegram, settings):
         return _answer(401, {'error': 'wrong', 'reason': 'رمز درست نیست.'})
     await store.db.prepare('DELETE FROM panel_attempts').bind().run()
     token = await _issue(store, 'session', SESSION)
+    await store.db.prepare('UPDATE panel_tokens SET agent=? WHERE hash=?').bind(str(data.get('agent') or '')[:200], _hash(token)).run()
     await telegram.send_message(settings.admin_id, '🔓 یک ورود تازه به پنل وب ثبت شد.', {'inline_keyboard': [
         [button('خروج از همهٔ دستگاه‌ها', 'web:out', 'danger')]]})
     return _answer(200, {'session': token})
@@ -317,12 +335,12 @@ async def operate(data, store, telegram, settings):
     if op == 'health_now':
         await health.check(store, telegram, settings)
         return await health.status(store, settings)
-    if op == 'bank':
-        return await bank.info(store)
-    if op == 'bank_key':
-        return await bank.new_key(store)
-    if op == 'bank_off':
-        return await bank.off(store)
+    if op == 'prefs':
+        return {'notices': await preferences.notices(store), 'replies': await preferences.replies(store)}
+    if op == 'notice_set':
+        return {'notices': await preferences.set_notice(store, owner, data.get('key'), data.get('on'))}
+    if op == 'replies_set':
+        return {'replies': await preferences.set_replies(store, owner, data.get('replies'))}
     if op == 'topups':
         return await topups(store)
     if op == 'export':
@@ -393,6 +411,10 @@ async def handle_panel(method, path, session, body, store, telegram, settings):
         return _answer(401, {'error': 'unauthorized'})
     try:
         store.auto_provision = settings.panel is not None
+        if data.get('op') == 'devices':
+            return _answer(200, await devices(store, session))
+        if data.get('op') == 'device_out':
+            return _answer(200, await device_out(store, session, data.get('id')))
         return _answer(200, await operate(data, store, telegram, settings))
     except revoke.RevokeError as error:
         return _answer(400, {'error': 'refused', 'reason': str(error)})

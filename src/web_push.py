@@ -7,6 +7,7 @@ passes through Apple or Google.
 import base64
 import json
 import time
+import preferences
 from urllib.parse import urlsplit
 
 HOSTS = ('.push.apple.com', 'fcm.googleapis.com', '.push.services.mozilla.com', '.notify.windows.com')
@@ -147,5 +148,5 @@ async def _describe(store, event):
 
 async def event(event_key, store, settings):
     found = await _describe(store, event_key)
-    if found:
+    if found and (await preferences.notices(store))['support' if event_key.startswith('support:') else 'orders']:
         await send(store, settings, *found)

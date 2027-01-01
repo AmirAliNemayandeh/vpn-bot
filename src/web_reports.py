@@ -56,8 +56,26 @@ async def report(store, settings, days):
             f"(SELECT COUNT(DISTINCT buyer_id) FROM orders WHERE status IN {SOLD} AND created_at>=datetime('now',?) AND created_at<datetime('now',?)) AS buyers,"
             "(SELECT COUNT(*) FROM users WHERE created_at>=datetime('now',?) AND created_at<datetime('now',?)) AS new_users", *before * 4)
     accounting = await store.accounting_report(settings.cost_per_gb)
+    margins = await rows(store,
+        "SELECT o.plan_name AS name,COUNT(*) AS n,SUM(o.amount_toman) AS total,COALESCE(SUM(c.used_bytes),0) AS used "
+        f"FROM orders o LEFT JOIN panel_clients c ON c.order_id=o.id WHERE o.status IN {SOLD} "
+        "AND o.created_at>=datetime('now',?) GROUP BY o.plan_name ORDER BY total DESC LIMIT 12", since)
+    for plan in margins:
+        plan['cost'] = plan.pop('used') * settings.cost_per_gb // GIB
+        plan['profit'] = plan['total'] - plan['cost']
+    # Money in and out by day for the last seven months, counted as the accounting totals are.
+    ledger = await rows(store,
+        "SELECT day,SUM(income) AS income,SUM(expense) AS expense,SUM(settled) AS settled FROM ("
+        f"SELECT date(created_at) AS day,amount_toman AS income,0 AS expense,0 AS settled FROM orders WHERE payment_method='card' AND status IN {SOLD} "
+        "UNION ALL SELECT date(created_at),amount_toman,0,0 FROM renewals WHERE status IN ('payment_verified','completed') AND NOT EXISTS "
+        "(SELECT 1 FROM wallet_transactions w WHERE w.kind='purchase' AND w.source_id='renew:'||renewals.id) "
+        "UNION ALL SELECT date(created_at),amount_toman,0,0 FROM wallet_topups WHERE status='approved' "
+        "UNION ALL SELECT date(created_at),kept_toman,0,0 FROM revocations WHERE restored_at IS NULL "
+        "UNION ALL SELECT date(created_at),0,amount_toman,0 FROM accounting_entries WHERE kind='expense' AND voided_at IS NULL "
+        "UNION ALL SELECT date(created_at),0,0,amount_toman FROM accounting_entries WHERE kind='settlement' AND voided_at IS NULL"
+        ") WHERE day>=date('now','-215 days') GROUP BY day")
     return {
-        'days': days, 'previous': previous, 'sales': sales, 'money': money, 'people': people,
+        'days': days, 'previous': previous, 'margins': margins, 'ledger': ledger, 'sales': sales, 'money': money, 'people': people,
         'all_time': {key: accounting[key] for key in ('income', 'traffic_cost', 'expenses', 'profit', 'partner_share', 'settled', 'pending')}
         | {'traffic_gb': round(accounting['used_bytes'] / GIB, 1)},
         'statuses': await rows(store, "SELECT CASE WHEN cancelled_at IS NOT NULL THEN 'cancelled' ELSE status END AS status,COUNT(*) AS n "

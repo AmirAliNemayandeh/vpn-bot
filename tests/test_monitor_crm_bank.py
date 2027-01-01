@@ -1,7 +1,5 @@
-import json
 from dataclasses import replace
 
-import bank
 import health
 from pasarguard import PasarGuardError
 from test_accounting_panel import ADMIN
@@ -69,30 +67,34 @@ def test_a_customer_file_keeps_notes_tags_and_a_follow_up():
     run(scenario())
 
 
-SMS = 'بانك ملي ايران\nحواله پل:{}+\nحساب:00000\nمانده:100,000,000\n1009-20:49'
-
-
-def test_the_bank_message_is_matched_to_a_waiting_payment_and_approval_stays_manual():
-    assert bank.amount_of(SMS.format('4,500,000')) == 450000
-    assert bank.amount_of('رمز پویا\n' + SMS.format('4,500,000')) is None
-    assert bank.amount_of('برداشت 4,500,000-\nمانده:1') is None
-
+def test_devices_notices_replies_and_profit():
     async def scenario():
-        server, store, tg, settings, _, op = await ready()
-        await store.insert_user(55)
-        order, _ = await store.create_order('E' * 32, 55, 10, 'bank')
-        await store.attach_receipt(55, 900, 'photo')
-        order = await store.get_order('E' * 32)
-        sms = json.dumps({'text': SMS.format(f"{order['amount_toman'] * 10:,}")})
-        assert (await bank.receive('x', sms, store, tg, settings))[0] == 403
-        key = (await op(op='bank_key'))[1]['key']
-        start = len(tg.messages)
-        assert (await bank.receive(key, sms, store, tg, settings))[1] == {'result': 'matched'}
-        assert f"review:approve:{'E' * 32}" in str(tg.messages[start:])
-        assert (await bank.receive(key, sms, store, tg, settings))[1] == {'result': 'duplicate'}
-        assert (await store.get_order('E' * 32))['status'] == 'pending_review'
-        info = (await op(op='bank'))[1]
-        assert info['on'] and [m['id'] for m in info['seen']] == ['E' * 32]
-        await op(op='bank_off')
-        assert (await bank.receive(key, sms, store, tg, settings))[0] == 403
+        server, store, tg, settings, order_id, op = await ready()
+        status, second = await panel(server, store, tg, settings, 'login', {'password': 'owner-pass-1', 'agent': 'iPhone Safari'})
+        assert status == 200, second
+        devices = (await op(op='devices'))[1]['devices']
+        here, other = [d for d in devices if d['here']], [d for d in devices if not d['here']]
+        assert len(here) == 1 and other and (await op(op='device_out', id=here[0]['id']))[0] == 400
+        for d in other:
+            assert (await op(op='device_out', id=d['id']))[0] == 200
+        assert (await panel(server, store, tg, settings, 'op', {'op': 'devices'}, second['session']))[0] == 401
+        assert (await op(op='notice_set', key='orders', on=False))[1]['notices']['orders'] is False
+        assert (await op(op='notice_set', key='nope', on=False))[0] == 400
+        assert (await op(op='replies_set', replies=[' سلام ', '']))[1]['replies'] == ['سلام']
+        assert (await op(op='prefs'))[1]['replies'] == ['سلام']
+        report = (await op(op='report', days=30))[1]
+        assert report['margins'][0]['profit'] <= report['margins'][0]['total'] and report['ledger'][0]['income'] > 0
+    run(scenario())
+
+
+def test_the_bot_lists_services_with_their_standing():
+    async def scenario():
+        from test_accounting_panel import press
+        from maintenance import run_maintenance
+        server, store, tg, settings, order_id, user = await delivered()
+        buyer = (await store.get_order(order_id))['buyer_id']
+        server.users[(await store.panel_client(order_id))['username']].update(status='expired')
+        await run_maintenance(store, tg, settings)
+        await press(store, tg, settings, 'mine:0', 'list', user=buyer)
+        assert 'زمان تمام شده' in [text for chat, text, _ in tg.messages if chat == buyer][-1]
     run(scenario())
